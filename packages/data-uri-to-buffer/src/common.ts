@@ -29,6 +29,12 @@ export const makeDataUriToBuffer =
 		// strip newlines
 		uri = uri.replace(/\r?\n/g, '');
 
+		// Fragments are URL metadata, not part of the encoded data.
+		const fragment = uri.indexOf('#');
+		if (fragment !== -1) {
+			uri = uri.substring(0, fragment);
+		}
+
 		// split the URI up into the "metadata" and the "data" portions
 		const firstComma = uri.indexOf(',');
 		if (firstComma === -1 || firstComma <= 4) {
@@ -43,7 +49,7 @@ export const makeDataUriToBuffer =
 		const type = meta[0] || 'text/plain';
 		let typeFull = type;
 		for (let i = 1; i < meta.length; i++) {
-			if (meta[i] === 'base64') {
+			if (/^ *base64 *$/i.test(meta[i])) {
 				base64 = true;
 			} else if (meta[i]) {
 				typeFull += `;${meta[i]}`;
