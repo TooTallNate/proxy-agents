@@ -470,4 +470,130 @@ describe('HttpsProxyAgent', () => {
 			}
 		});
 	});
+
+	describe('CONNECT response with trailing bytes', () => {
+		it('should keep origin bytes sent together with the CONNECT 200 response', async () => {
+			const banner = 'SSH-2.0-origin\r\n';
+			const proxy = net.createServer((socket) => {
+				socket.once('data', () => {
+					socket.write(
+						'HTTP/1.1 200 Connection Established\r\n\r\n' + banner
+					);
+				});
+			});
+			await new Promise<void>((resolve) =>
+				proxy.listen(0, '127.0.0.1', resolve)
+			);
+			const proxyAddr = proxy.address() as net.AddressInfo;
+			const agent = new HttpsProxyAgent(
+				`http://127.0.0.1:${proxyAddr.port}`
+			);
+
+			try {
+				const received = await new Promise<string>(
+					(resolve, reject) => {
+						const request = http.request({
+							host: 'example.test',
+							port: 80,
+							agent,
+						});
+						request.on('socket', (socket) => {
+							socket.once('data', (chunk) =>
+								resolve(chunk.toString())
+							);
+						});
+						request.on('error', () => {
+							// The banner is not an HTTP response, so the client parser
+							// reports an error after the bytes have already arrived.
+						});
+						request.end();
+						setTimeout(
+							() =>
+								reject(
+									new Error(
+										'timed out waiting for origin bytes'
+									)
+								),
+							2000
+						);
+					}
+				);
+				assert.equal(received, banner);
+			} finally {
+				agent.destroy();
+				proxy.close();
+			}
+		});
+
+		it('should keep origin bytes sent together with the CONNECT 200 response after a 407 retry', async () => {
+			const banner = 'SSH-2.0-origin\r\n';
+			let challenged = false;
+			const proxy = net.createServer((socket) => {
+				let responded = false;
+				socket.on('data', () => {
+					if (responded) {
+						return;
+					}
+					if (!challenged) {
+						challenged = true;
+						socket.write(
+							'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic\r\nContent-Length: 0\r\n\r\n'
+						);
+						return;
+					}
+					responded = true;
+					socket.write(
+						'HTTP/1.1 200 Connection Established\r\n\r\n' + banner
+					);
+				});
+			});
+			await new Promise<void>((resolve) =>
+				proxy.listen(0, '127.0.0.1', resolve)
+			);
+			const proxyAddr = proxy.address() as net.AddressInfo;
+			const agent = new HttpsProxyAgent(
+				`http://127.0.0.1:${proxyAddr.port}`,
+				{
+					onProxyAuth: async () => ({
+						headers: { 'Proxy-Authorization': 'Basic dGVzdA==' },
+					}),
+				}
+			);
+
+			try {
+				const received = await new Promise<string>(
+					(resolve, reject) => {
+						const request = http.request({
+							host: 'example.test',
+							port: 80,
+							agent,
+						});
+						request.on('socket', (socket) => {
+							socket.once('data', (chunk) =>
+								resolve(chunk.toString())
+							);
+						});
+						request.on('error', () => {
+							// The banner is not an HTTP response, so the client parser
+							// reports an error after the bytes have already arrived.
+						});
+						request.end();
+						setTimeout(
+							() =>
+								reject(
+									new Error(
+										'timed out waiting for origin bytes'
+									)
+								),
+							2000
+						);
+					}
+				);
+				assert.equal(received, banner);
+			} finally {
+				agent.destroy();
+				proxy.close();
+			}
+		});
+	});
 });
