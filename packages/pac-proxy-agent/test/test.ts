@@ -374,6 +374,43 @@ describe('PacProxyAgent', () => {
 			await once(r, 'error');
 			assert.equal(pacUrl, 'http://intended.example:8080/test');
 		});
+
+		it('should append an origin-form request path to the host as-is', async () => {
+			httpServer.once('request', function (req, res) {
+				res.end(JSON.stringify({ url: req.url }));
+			});
+
+			let args: string[] = [];
+			function FindProxyForURL(url: string, host: string) {
+				// @ts-expect-error `record()` is passed in via `sandbox`
+				record(url, host);
+				return 'DIRECT';
+			}
+
+			const uri = `data:,${encodeURIComponent(String(FindProxyForURL))}`;
+			const agent = new PacProxyAgent(uri, {
+				sandbox: {
+					record(url: string, host: string) {
+						args = [url, host];
+					},
+				},
+			});
+
+			const path = '//other.example/x';
+			const r = http.get({
+				host: '127.0.0.1',
+				port: httpServerUrl.port,
+				path,
+				agent,
+			});
+			const [res] = await once(r, 'response');
+			const data = await json(res);
+			assert.equal(data.url, path);
+			const [url, host] = args;
+			assert.equal(host, '127.0.0.1');
+			assert.equal(new URL(url).hostname, '127.0.0.1');
+			assert.equal(new URL(url).pathname, path);
+		});
 	});
 
 	describe('"https" module', () => {
