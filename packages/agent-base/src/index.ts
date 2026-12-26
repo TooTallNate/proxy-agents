@@ -148,24 +148,26 @@ export abstract class Agent extends http.Agent {
 			.then(
 				(socket) => {
 					this.decrementSockets(name, fakeSocket);
-					if (
-						typeof (socket as unknown as Record<string, unknown>)
-							.addRequest === 'function'
-					) {
-						try {
+					try {
+						if (
+							socket &&
+							typeof (
+								socket as unknown as Record<string, unknown>
+							).addRequest === 'function'
+						) {
 							return (
 								socket as unknown as Record<
 									string,
 									(...args: unknown[]) => unknown
 								>
 							).addRequest(req, connectOpts);
-						} catch (err: unknown) {
-							return cb(err as Error);
 						}
+						this[INTERNAL].currentSocket = socket as Duplex;
+						// @ts-expect-error `createSocket()` isn't defined in `@types/node`
+						super.createSocket(req, options, cb);
+					} catch (err: unknown) {
+						cb(err as Error);
 					}
-					this[INTERNAL].currentSocket = socket as Duplex;
-					// @ts-expect-error `createSocket()` isn't defined in `@types/node`
-					super.createSocket(req, options, cb);
 				},
 				(err) => {
 					this.decrementSockets(name, fakeSocket);
