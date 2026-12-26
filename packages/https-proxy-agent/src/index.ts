@@ -35,6 +35,33 @@ const setServernameFromNonIpHost = <
 	return options;
 };
 
+// The TLS options that Node.js's `https.Agent` takes into account when it
+// pools sockets (see `getName()` in `lib/https.js`), minus `servername`, which
+// in the constructor options is meant for the proxy server. These options from
+// the constructor also apply to the TLS connection to the target server.
+const TARGET_TLS_OPTIONS = [
+	'ca',
+	'cert',
+	'ciphers',
+	'clientCertEngine',
+	'crl',
+	'dhparam',
+	'ecdhCurve',
+	'honorCipherOrder',
+	'key',
+	'maxVersion',
+	'minVersion',
+	'passphrase',
+	'pfx',
+	'privateKeyEngine',
+	'privateKeyIdentifier',
+	'rejectUnauthorized',
+	'secureOptions',
+	'secureProtocol',
+	'sessionIdContext',
+	'sigalgs',
+] as const;
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type Protocol<T> = T extends `${infer Protocol}:${infer _}` ? Protocol : never;
 
@@ -75,6 +102,7 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 	proxyHeaders: OutgoingHttpHeaders | (() => OutgoingHttpHeaders);
 	connectOpts: net.TcpNetConnectOpts & tls.ConnectionOptions;
 	onProxyAuth?: OnProxyAuthCallback;
+	private targetTlsOpts: tls.ConnectionOptions;
 
 	constructor(proxy: Uri | URL, opts?: HttpsProxyAgentOptions<Uri>) {
 		super(opts);
@@ -83,6 +111,16 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 			// Let Node.js apply the timeout to the socket once the tunnel is up,
 			// like it does for the sockets of a regular `http.Agent`.
 			this.options.timeout = opts.timeout;
+		}
+		this.targetTlsOpts = {};
+		if (opts) {
+			const tlsOpts = opts as tls.ConnectionOptions;
+			for (const name of TARGET_TLS_OPTIONS) {
+				if (tlsOpts[name] !== undefined) {
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any
+					(this.targetTlsOpts as any)[name] = tlsOpts[name];
+				}
+			}
 		}
 		this.proxy = typeof proxy === 'string' ? new URL(proxy) : proxy;
 		this.proxyHeaders = opts?.headers ?? {};
@@ -189,14 +227,7 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 				debug('Upgrading socket connection to TLS');
 				return moveTimeout(
 					socket,
-					tls.connect({
-						...omit(
-							setServernameFromNonIpHost(opts),
-							'path',
-							'port'
-						),
-						socket,
-					})
+					tls.connect(this.targetTlsConnectOpts(opts, socket))
 				);
 			}
 
@@ -252,6 +283,27 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 		});
 
 		return fakeSocket;
+	}
+
+	/**
+	 * Options for upgrading the tunnel to the target server to TLS. The TLS
+	 * options given to the constructor apply, and per-request options take
+	 * precedence over them.
+	 */
+	private targetTlsConnectOpts(
+		opts: AgentConnectOpts,
+		socket: net.Socket
+	): tls.ConnectionOptions {
+		const tlsOpts: Record<string, unknown> = { ...this.targetTlsOpts };
+		for (const [name, value] of Object.entries(
+			setServernameFromNonIpHost(opts)
+		)) {
+			if (name !== 'path' && name !== 'port' && value !== undefined) {
+				tlsOpts[name] = value;
+			}
+		}
+		tlsOpts.socket = socket;
+		return tlsOpts;
 	}
 
 	/**
@@ -319,14 +371,7 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 				debug('Upgrading socket connection to TLS');
 				return moveTimeout(
 					socket,
-					tls.connect({
-						...omit(
-							setServernameFromNonIpHost(opts),
-							'path',
-							'port'
-						),
-						socket,
-					})
+					tls.connect(this.targetTlsConnectOpts(opts, socket))
 				);
 			}
 

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as crypto from 'crypto';
 import * as net from 'net';
 import * as tls from 'tls';
 import * as http from 'http';
@@ -7,7 +8,7 @@ import { Readable } from 'stream';
 import assert from 'assert';
 import { once } from 'events';
 import { listen } from 'async-listen';
-import { json, req } from 'agent-base';
+import { json, req, toBuffer } from 'agent-base';
 import { createProxy, ProxyServer } from 'proxy';
 import { HttpsProxyAgent } from '../src';
 import { parseProxyResponse } from '../src/parse-proxy-response';
@@ -400,9 +401,7 @@ describe('HttpsProxyAgent', () => {
 		const nodeVersion = parseFloat(process.versions.node);
 
 		it('should throw an "error" when `rejectUnauthorized: false` is missing', async () => {
-			const agent = new HttpsProxyAgent(sslProxyUrl, {
-				rejectUnauthorized: false,
-			});
+			const agent = new HttpsProxyAgent(proxyUrl);
 
 			let err: Error | undefined;
 			try {
@@ -530,6 +529,156 @@ describe('HttpsProxyAgent', () => {
 				await once(s2, 'free');
 			} finally {
 				agent.destroy();
+			}
+		});
+	});
+
+	describe('TLS options given to the constructor', () => {
+		it('should apply `rejectUnauthorized` to the target server over an HTTP proxy', async () => {
+			sslServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			const agent = new HttpsProxyAgent(proxyUrl, {
+				rejectUnauthorized: false,
+			});
+
+			const res = await req(sslServerUrl, { agent });
+			expect(res.statusCode).toEqual(200);
+			res.resume();
+		});
+
+		it('should apply `rejectUnauthorized` to the target server over an HTTPS proxy', async () => {
+			sslServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			const agent = new HttpsProxyAgent(sslProxyUrl, {
+				rejectUnauthorized: false,
+			});
+
+			const res = await req(sslServerUrl, { agent });
+			expect(res.statusCode).toEqual(200);
+			res.resume();
+		});
+
+		it('should apply `secureOptions` to the target server', async () => {
+			sslServer.once('request', (req, res) => {
+				res.end((req.socket as tls.TLSSocket).getProtocol());
+			});
+
+			const agent = new HttpsProxyAgent(proxyUrl, {
+				rejectUnauthorized: false,
+				secureOptions: crypto.constants.SSL_OP_NO_TLSv1_3,
+			});
+
+			const res = await req(sslServerUrl, { agent });
+			expect((await toBuffer(res)).toString()).toEqual('TLSv1.2');
+		});
+
+		it('should let per-request options take precedence', async () => {
+			sslServer.once('request', (req, res) => {
+				res.end((req.socket as tls.TLSSocket).getProtocol());
+			});
+
+			const agent = new HttpsProxyAgent(proxyUrl, {
+				rejectUnauthorized: false,
+				maxVersion: 'TLSv1.2',
+			});
+
+			const res = await req(sslServerUrl, {
+				agent,
+				maxVersion: 'TLSv1.3',
+			});
+			expect((await toBuffer(res)).toString()).toEqual('TLSv1.3');
+		});
+
+		it('should use the target host as `servername`, not the one given for the proxy', async () => {
+			let proxyServername: string | false | undefined;
+			sslProxy.once('secureConnection', (socket: tls.TLSSocket) => {
+				proxyServername = socket.servername;
+			});
+			let targetServername: string | false | undefined;
+			sslServer.once('secureConnection', (socket: tls.TLSSocket) => {
+				targetServername = socket.servername;
+			});
+			sslServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			const agent = new HttpsProxyAgent(sslProxyUrl, {
+				rejectUnauthorized: false,
+				servername: 'proxy.test',
+			});
+
+			const res = await req(`https://localhost:${sslServerUrl.port}/`, {
+				agent,
+			});
+			expect(res.statusCode).toEqual(200);
+			res.resume();
+			expect(proxyServername).toEqual('proxy.test');
+			expect(targetServername).toEqual('localhost');
+		});
+
+		it('should not send the proxy `headers` to the target server', async () => {
+			sslServer.once('request', (req, res) => {
+				res.end(JSON.stringify(req.headers));
+			});
+
+			const agent = new HttpsProxyAgent(proxyUrl, {
+				rejectUnauthorized: false,
+				headers: { 'X-Proxy-Only': 'yes' },
+			});
+
+			const res = await req(sslServerUrl, { agent });
+			const body = await json(res);
+			expect(body['x-proxy-only']).toBeUndefined();
+		});
+
+		it('should apply the options to the target server after a 407 retry', async () => {
+			sslServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			let challenged = false;
+			const authProxy = net.createServer((socket) => {
+				socket.once('data', () => {
+					if (!challenged) {
+						challenged = true;
+						socket.end(
+							'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic\r\nContent-Length: 0\r\n\r\n'
+						);
+						return;
+					}
+					const target = net.connect(
+						parseInt(sslServerUrl.port, 10),
+						'127.0.0.1',
+						() => {
+							socket.write(
+								'HTTP/1.1 200 Connection Established\r\n\r\n'
+							);
+							socket.pipe(target).pipe(socket);
+						}
+					);
+					target.on('error', () => socket.destroy());
+				});
+			});
+			const authProxyUrl = await listen(authProxy, 0, '127.0.0.1');
+			const agent = new HttpsProxyAgent(authProxyUrl, {
+				rejectUnauthorized: false,
+				onProxyAuth: async () => ({
+					headers: { 'Proxy-Authorization': 'Basic dGVzdA==' },
+				}),
+			});
+
+			try {
+				const res = await req(sslServerUrl, { agent });
+				expect(res.statusCode).toEqual(200);
+				res.resume();
+				expect(challenged).toEqual(true);
+			} finally {
+				agent.destroy();
+				authProxy.close();
 			}
 		});
 	});
