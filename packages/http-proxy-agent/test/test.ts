@@ -114,6 +114,38 @@ describe('HttpProxyAgent', () => {
 			const body = await json(res);
 			expect(body.url).toEqual(path);
 		});
+		it('should send headers given as a raw array', async () => {
+			let target: http.IncomingMessage | undefined;
+			httpServer.once('request', (req, res) => {
+				target = req;
+				res.end();
+			});
+
+			const agent = new HttpProxyAgent(proxyUrl);
+			const r = http.request(`${httpServerUrl.href}x?y=1`, {
+				agent,
+				headers: [
+					'Host',
+					httpServerUrl.host,
+					'X-A',
+					'one',
+					'X-A',
+					'two',
+					'X-B',
+					'b',
+				],
+			});
+			r.end();
+			const [res] = await once(r, 'response');
+			res.resume();
+			assert.equal(res.statusCode, 200);
+			assert(target);
+			assert.equal(target.url, '/x?y=1');
+			assert.equal(target.headers.host, httpServerUrl.host);
+			assert.equal(target.headers['x-a'], 'one, two');
+			assert.equal(target.headers['x-b'], 'b');
+		});
+
 		it('should receive the 407 authorization code on the `http.ClientResponse`', async () => {
 			// reject all requests
 			proxy.authenticate = () => false;

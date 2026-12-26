@@ -112,7 +112,16 @@ export class HttpProxyAgent<Uri extends string> extends Agent {
 	}
 
 	addRequest(req: HttpProxyAgentClientRequest, opts: AgentConnectOpts): void {
+		// When `headers` is given as a raw array, Node.js writes them
+		// straight into `_header` without storing them for `getHeader()`.
+		// Store them again so that they survive regenerating the header.
+		const rawHeaders = req._header ? parseHeaders(req._header) : null;
 		req._header = null;
+		if (rawHeaders) {
+			for (const [name, value] of rawHeaders) {
+				req.setHeader(name, value.length === 1 ? value[0] : value);
+			}
+		}
 		this.setRequestProps(req, opts);
 		// @ts-expect-error `addRequest()` isn't defined in `@types/node`
 		super.addRequest(req, opts);
@@ -124,7 +133,18 @@ export class HttpProxyAgent<Uri extends string> extends Agent {
 	): void {
 		const { proxy } = this;
 		const protocol = opts.secureEndpoint ? 'https:' : 'http:';
-		const hostname = req.getHeader('host') || 'localhost';
+
+		let hostname = req.getHeader('host');
+		// If host header is not set or available in the processed headers, construct it from opts.host and opts.port
+		if (!hostname) {
+			const host = opts.host || 'localhost';
+			const port = opts.port || '';
+
+			// Wrap IPv6 addresses in brackets for proper hostname format
+			const formattedHost = net.isIPv6(host) ? `[${host}]` : host;
+			hostname = port ? `${formattedHost}:${port}` : formattedHost;
+		}
+
 		const base = `${protocol}//${hostname}`;
 		const url = new URL(req.path, base);
 		if (opts.port !== 80) {
@@ -233,4 +253,25 @@ function omit<T extends object, K extends [...(keyof T)[]]>(
 		}
 	}
 	return ret;
+}
+
+/**
+ * Parses the header lines of an HTTP request head into a map, keeping the
+ * first spelling of each name and the values of repeated headers in order.
+ */
+function parseHeaders(head: string): Map<string, string[]> {
+	const byLowerName = new Map<string, [string, string[]]>();
+	for (const line of head.split('\r\n').slice(1)) {
+		const colon = line.indexOf(':');
+		if (colon <= 0) continue;
+		const name = line.slice(0, colon).trim();
+		const value = line.slice(colon + 1).trim();
+		const entry = byLowerName.get(name.toLowerCase());
+		if (entry) {
+			entry[1].push(value);
+		} else {
+			byLowerName.set(name.toLowerCase(), [name, [value]]);
+		}
+	}
+	return new Map(byLowerName.values());
 }
