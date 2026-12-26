@@ -44,12 +44,12 @@ export function compile<R = unknown, A extends unknown[] = []>(
 	const r = async function (...args: A): Promise<R> {
 		let promiseHandle: JSValueHandle | undefined;
 		let resolvedHandle: JSValueHandle | undefined;
+		const argHandles: JSValueHandle[] = [];
 		try {
-			const result = vm.callFunction(
-				fn,
-				vm.undefined,
-				...args.map((arg) => hostToQuickJSHandle(vm, arg))
-			);
+			for (const arg of args) {
+				argHandles.push(hostToQuickJSHandle(vm, arg));
+			}
+			const result = vm.callFunction(fn, vm.undefined, ...argHandles);
 			promiseHandle = result;
 			const resolvedResultP = vm.resolvePromise(promiseHandle);
 			vm.executePendingJobs();
@@ -88,6 +88,9 @@ export function compile<R = unknown, A extends unknown[] = []>(
 			}
 			throw err;
 		} finally {
+			for (const handle of argHandles) {
+				disposeHandle(vm, handle);
+			}
 			promiseHandle?.dispose();
 			resolvedHandle?.dispose();
 		}
@@ -107,7 +110,11 @@ function getOrCreateSandboxFunction(
 	const callback = (...args: JSValueHandle[]) => {
 		const result = value(...args.map((arg) => vm.dump(arg)));
 		vm.executePendingJobs();
-		return hostToQuickJSHandle(vm, result);
+		const handle = hostToQuickJSHandle(vm, result);
+		// QuickJS takes its own reference to the returned value right after
+		// this callback returns, so release ours once that has happened
+		queueMicrotask(() => disposeHandle(vm, handle));
+		return handle;
 	};
 
 	const globalFunctionName = `${SANDBOX_FUNCTION_PREFIX}${name}`;
@@ -151,11 +158,15 @@ function hostToQuickJSHandle(vm: QuickJS, val: unknown): JSValueHandle {
 		const promise = vm.newPromise();
 		val.then(
 			(r: unknown) => {
-				promise.resolve(hostToQuickJSHandle(vm, r));
+				const handle = hostToQuickJSHandle(vm, r);
+				promise.resolve(handle);
+				disposeHandle(vm, handle);
 				vm.executePendingJobs();
 			},
 			(err: unknown) => {
-				promise.reject(hostToQuickJSHandle(vm, err));
+				const handle = hostToQuickJSHandle(vm, err);
+				promise.reject(handle);
+				disposeHandle(vm, handle);
 				vm.executePendingJobs();
 			}
 		);
@@ -164,4 +175,17 @@ function hostToQuickJSHandle(vm: QuickJS, val: unknown): JSValueHandle {
 		return vm.newError(val);
 	}
 	throw new Error(`Unsupported value: ${val}`);
+}
+
+// Dispose a handle created by `hostToQuickJSHandle()`, except for the
+// VM's cached constants, which must not be disposed
+function disposeHandle(vm: QuickJS, handle: JSValueHandle): void {
+	if (
+		handle !== vm.undefined &&
+		handle !== vm.null &&
+		handle !== vm.true &&
+		handle !== vm.false
+	) {
+		handle.dispose();
+	}
 }
