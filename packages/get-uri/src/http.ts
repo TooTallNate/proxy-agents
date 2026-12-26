@@ -131,7 +131,13 @@ export const http: GetUriProtocol<HttpOptions> = async (url, opts = {}) => {
 				opts.http = newUri.protocol === 'https:' ? https : undefined;
 			}
 
-			return http(newUri, opts);
+			// don't send credentials to a different origin
+			return http(
+				newUri,
+				newUri.origin === url.origin
+					? opts
+					: stripCredentials(opts, newUri)
+			);
 		}
 	}
 
@@ -155,6 +161,55 @@ export const http: GetUriProtocol<HttpOptions> = async (url, opts = {}) => {
 
 	return res;
 };
+
+const CREDENTIAL_HEADERS = new Set([
+	'authorization',
+	'cookie',
+	'proxy-authorization',
+]);
+
+/**
+ * Returns a copy of `opts` without the `auth` option and the credential
+ * headers, for following a redirect to a different origin. The `Host`
+ * header is dropped too, since it belongs to the previous origin.
+ *
+ * @api private
+ */
+
+function stripCredentials(opts: HttpOptions, newUri: URL): HttpOptions {
+	const stripped = { ...opts };
+	delete stripped.auth;
+	const { headers } = opts;
+	if (isHeadersArray(headers)) {
+		// Node.js doesn't add a `Host` header for the flat array form,
+		// so point the given one at the new origin instead of dropping it
+		const newHeaders: string[] = [];
+		for (let i = 0; i < headers.length; i += 2) {
+			const name = String(headers[i]).toLowerCase();
+			if (CREDENTIAL_HEADERS.has(name)) continue;
+			newHeaders.push(
+				headers[i],
+				name === 'host' ? newUri.host : headers[i + 1]
+			);
+		}
+		stripped.headers = newHeaders;
+	} else if (headers) {
+		const newHeaders: http_.OutgoingHttpHeaders = {};
+		for (const name of Object.keys(headers)) {
+			const lower = name.toLowerCase();
+			if (CREDENTIAL_HEADERS.has(lower) || lower === 'host') continue;
+			newHeaders[name] = headers[name];
+		}
+		stripped.headers = newHeaders;
+	}
+	return stripped;
+}
+
+function isHeadersArray(
+	headers: HttpOptions['headers']
+): headers is readonly string[] {
+	return Array.isArray(headers);
+}
 
 /**
  * Returns `true` if the provided cache's "freshness" is valid. That is, either
