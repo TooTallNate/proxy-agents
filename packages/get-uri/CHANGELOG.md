@@ -1,5 +1,17 @@
 # get-uri
 
+## 8.0.3
+
+### Patch Changes
+
+- 890a208: Fix unhandled promise rejection in the `ftp:` protocol handler when the data transfer fails after `getUri()` has resolved. The error is now emitted on the returned stream instead of crashing the process.
+- 95929c6: Don't send credentials to a different origin when following an HTTP redirect. Before, the `headers` and `auth` options were passed unchanged to every `Location` target, so an `Authorization`, `Cookie` or `Proxy-Authorization` header given for one host was also sent to whatever host it redirected to. On a redirect to a different origin, these headers, the `Host` header and the `auth` option are now left out, the same as `fetch()` does. Same-origin redirects still keep them.
+- Updated dependencies [a1f9a9f]
+- Updated dependencies [6ca6add]
+- Updated dependencies [6ca6add]
+- Updated dependencies [90c2279]
+  - data-uri-to-buffer@8.0.1
+
 ## 8.0.2
 
 ### Patch Changes

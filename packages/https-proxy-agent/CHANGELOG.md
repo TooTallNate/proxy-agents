@@ -1,5 +1,21 @@
 # https-proxy-agent
 
+## 9.1.1
+
+### Patch Changes
+
+- 71f8d87: Fix an unhandled "error" event that crashed the process when an HTTPS proxy closed the connection during the TLS handshake.
+- bd655c6: Keep data from the target server that arrives in the same packet as the proxy's `200` response to `CONNECT`. Before, any bytes after the end of the response headers were thrown away, so the start of the target's response (for example a server that speaks first, or a TLS handshake message) was lost and the request could hang. They're now put back on the socket, the same way Node.js passes them as `head` to the `'connect'` event.
+- 35239c5: Stop the proxy's response to `CONNECT` from costing quadratic time and unbounded memory. Before, every chunk received made all the data so far get copied and searched again for the end of the headers, so a proxy sending its response a few bytes at a time could block the event loop for seconds, and headers that never ended were buffered forever. Now only the new data is searched and the response is copied once, and the request emits an "error" and the connection to the proxy is closed when the response headers are larger than 64 KiB (or Node.js' `--max-http-header-size`, if that is larger).
+- e84aed7: Honor the `timeout` option. Before, it was only passed to the socket connecting to the proxy, where nothing listened for its "timeout" event, so a proxy that never answered the CONNECT request left the request hanging, and the timeout was also lost once the tunnel was up. Now the socket is destroyed and the request emits an "error" when the proxy doesn't answer in time, and after the tunnel is established the request emits "timeout" when the socket is idle, like with a regular `http.Agent`.
+- 532b8ea: Check an HTTPS server's certificate against the right host when the request URL uses an IP address, like `https://127.0.0.1/`. The `host` option was dropped before the TLS upgrade, and since no `servername` is set for IP addresses, Node.js checked the certificate against `localhost` instead, failing with `ERR_TLS_CERT_ALTNAME_INVALID` for a certificate issued to the IP. The host is now passed through, the same way Node.js's own `https.Agent` does it.
+- 608198f: Wait for the whole body of a non-200 CONNECT response (up to its `Content-Length`, capped at 64 KiB) before replaying it to the HTTP client. Previously only the bytes that arrived with the headers were replayed, so a body sent in a later TCP segment was cut off and the client saw the response abort instead of a complete error response.
+- Updated dependencies [c788d8b]
+- Updated dependencies [f99ced4]
+- Updated dependencies [1428e29]
+  - agent-base@9.0.1
+  - proxy-agent-negotiate@1.1.1
+
 ## 9.1.0
 
 ### Minor Changes

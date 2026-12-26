@@ -1,5 +1,14 @@
 # data-uri-to-buffer
 
+## 8.0.1
+
+### Patch Changes
+
+- a1f9a9f: Recognize the `base64` marker regardless of letter case and surrounding spaces, like `data:text/plain;BASE64,aGVsbG8=` or `data:text/plain; base64,aGVsbG8=`, as `fetch()` does. Before, only a lowercase `base64` was recognized, so these returned the base64 text instead of the decoded data.
+- 6ca6add: Ignore whitespace and missing `=` padding in base64 data in the browser build, as the Node.js build and `fetch()` already do. Before, a space, tab or newline (including percent-encoded ones like `%20`) produced garbage bytes, and unpadded data like `aGVsbG8` got extra zero bytes at the end.
+- 6ca6add: Drop the fragment when a `URL` object is passed, so `new URL('data:text/plain,hi#top')` decodes to `hi`, as `fetch()` does. Before, the fragment was included in the decoded data. A string is still decoded as-is, since hand-written data URIs often contain an unescaped `#`, like the colors in an SVG.
+- 90c2279: Preserve UTF-8 bytes in unescaped data and decode only two-digit percent escapes.
+
 ## 8.0.0
 
 ### Major Changes

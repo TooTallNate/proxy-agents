@@ -1,5 +1,18 @@
 # http-proxy-agent
 
+## 9.1.1
+
+### Patch Changes
+
+- 668a6d1: Send request headers given as a raw array, like `http.request(url, { agent, headers: ['Host', 'example.com', 'X-A', '1'] })`. Node.js doesn't store raw array headers for `getHeader()`, so they were all dropped when the agent rebuilt the request head, and without the `Host` header the request went to `http://localhost/`. The raw headers are now kept, and when there's no `Host` header at all, the request URL uses the host and port the request was made to.
+- 1e90fc1: Send an origin-form request path to the proxy as-is. The absolute URL in the request line was built by resolving `req.path` as a relative URL against the `Host` header, so a path starting with `//` like `//other.host/x` replaced the target host, and `..` segments were normalized away. When the path starts with `/` it is now appended to the origin verbatim, the same way Node.js sends it without an agent. The `Host` header is still used for the origin.
+- baff202: Set the HTTPS proxy hostname as the default TLS servername.
+- Updated dependencies [c788d8b]
+- Updated dependencies [f99ced4]
+- Updated dependencies [1428e29]
+  - agent-base@9.0.1
+  - proxy-agent-negotiate@1.1.1
+
 ## 9.1.0
 
 ### Minor Changes
