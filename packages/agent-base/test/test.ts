@@ -244,6 +244,36 @@ describe('Agent (TypeScript)', () => {
 			assert(gotCallback);
 		});
 
+		it('should emit an "error" event on `http.ClientRequest` instance when callback returns no socket', async () => {
+			const unhandled: unknown[] = [];
+			const onUnhandled = (reason: unknown) => unhandled.push(reason);
+			process.on('unhandledRejection', onUnhandled);
+
+			class MyAgent extends Agent {
+				async connect(): Promise<net.Socket> {
+					return undefined as unknown as net.Socket;
+				}
+			}
+
+			const agent = new MyAgent();
+
+			let gotError = false;
+			try {
+				await req('http://127.0.0.1/no-socket', { agent });
+			} catch (err: unknown) {
+				gotError = true;
+				assert.equal(
+					(err as Error).message,
+					'No socket was returned in the `connect()` function'
+				);
+			}
+
+			await sleep(10);
+			process.off('unhandledRejection', onUnhandled);
+			assert(gotError);
+			assert.deepEqual(unhandled, []);
+		});
+
 		it('should support `keepAlive: true`', async () => {
 			let reqCount1 = 0;
 			let reqCount2 = 0;
