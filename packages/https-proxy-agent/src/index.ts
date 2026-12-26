@@ -180,12 +180,7 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 				// this socket connection to a TLS connection.
 				debug('Upgrading socket connection to TLS');
 				return tls.connect({
-					...omit(
-						setServernameFromNonIpHost(opts),
-						'host',
-						'path',
-						'port'
-					),
+					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
 					socket,
 				});
 			}
@@ -305,12 +300,7 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 			if (opts.secureEndpoint) {
 				debug('Upgrading socket connection to TLS');
 				return tls.connect({
-					...omit(
-						setServernameFromNonIpHost(opts),
-						'host',
-						'path',
-						'port'
-					),
+					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
 					socket,
 				});
 			}
