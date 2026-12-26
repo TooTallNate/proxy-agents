@@ -114,6 +114,64 @@ describe('HttpProxyAgent', () => {
 			const body = await json(res);
 			expect(body.url).toEqual(path);
 		});
+		it('should send an origin-form request path to the proxy as-is', async () => {
+			// `httpServer` acts as the proxy here, so it gets the
+			// absolute-form URL in the request line
+			httpServer.on('request', (req, res) => {
+				res.end(JSON.stringify({ url: req.url }));
+			});
+
+			const agent = new HttpProxyAgent(httpServerUrl);
+
+			try {
+				for (const path of ['//other.example/x', '/a/../../b']) {
+					const r = http.get({
+						host: 'intended.example',
+						port: 80,
+						path,
+						agent,
+					});
+					const [res] = await once(r, 'response');
+					const body = await json(res);
+					expect(body.url).toEqual(`http://intended.example${path}`);
+				}
+			} finally {
+				agent.destroy();
+			}
+		});
+
+		it('should send headers given as a raw array', async () => {
+			let target: http.IncomingMessage | undefined;
+			httpServer.once('request', (req, res) => {
+				target = req;
+				res.end();
+			});
+
+			const agent = new HttpProxyAgent(proxyUrl);
+			const r = http.request(`${httpServerUrl.href}x?y=1`, {
+				agent,
+				headers: [
+					'Host',
+					httpServerUrl.host,
+					'X-A',
+					'one',
+					'X-A',
+					'two',
+					'X-B',
+					'b',
+				],
+			});
+			r.end();
+			const [res] = await once(r, 'response');
+			res.resume();
+			assert.equal(res.statusCode, 200);
+			assert(target);
+			assert.equal(target.url, '/x?y=1');
+			assert.equal(target.headers.host, httpServerUrl.host);
+			assert.equal(target.headers['x-a'], 'one, two');
+			assert.equal(target.headers['x-b'], 'b');
+		});
+
 		it('should receive the 407 authorization code on the `http.ClientResponse`', async () => {
 			// reject all requests
 			proxy.authenticate = () => false;
@@ -277,6 +335,31 @@ describe('HttpProxyAgent', () => {
 			} finally {
 				agent.destroy();
 			}
+		});
+
+		it('should use the HTTPS proxy hostname as SNI by default', async () => {
+			let receivedServername: string | false | undefined;
+
+			httpServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			sslProxy.once('secureConnection', (socket) => {
+				receivedServername = socket.servername;
+			});
+
+			const hostnameProxyUrl = new URL(sslProxyUrl);
+			hostnameProxyUrl.hostname = 'localhost';
+
+			const agent = new HttpProxyAgent(hostnameProxyUrl, {
+				rejectUnauthorized: false,
+			});
+
+			const res = await req(httpServerUrl, { agent });
+			res.resume();
+			await once(res, 'end');
+
+			expect(receivedServername).toBe('localhost');
 		});
 	});
 });

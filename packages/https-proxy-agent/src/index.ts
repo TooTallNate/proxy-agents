@@ -173,18 +173,14 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 
 		if (connect.statusCode === 200) {
 			req.once('socket', resume);
+			unshiftRemainder(socket, buffered);
 
 			if (opts.secureEndpoint) {
 				// The proxy is connecting to a TLS server, so upgrade
 				// this socket connection to a TLS connection.
 				debug('Upgrading socket connection to TLS');
 				return tls.connect({
-					...omit(
-						setServernameFromNonIpHost(opts),
-						'host',
-						'path',
-						'port'
-					),
+					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
 					socket,
 				});
 			}
@@ -293,22 +289,18 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 		const proxyResponsePromise = parseProxyResponse(socket);
 		socket.write(`${payload}\r\n`);
 
-		const { connect } = await proxyResponsePromise;
+		const { connect, buffered } = await proxyResponsePromise;
 		req.emit('proxyConnect', connect);
 		this.emit('proxyConnect', connect, req);
 
 		if (connect.statusCode === 200) {
 			req.once('socket', resume);
+			unshiftRemainder(socket, buffered);
 
 			if (opts.secureEndpoint) {
 				debug('Upgrading socket connection to TLS');
 				return tls.connect({
-					...omit(
-						setServernameFromNonIpHost(opts),
-						'host',
-						'path',
-						'port'
-					),
+					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
 					socket,
 				});
 			}
@@ -321,6 +313,20 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 		throw new Error(
 			`Proxy authentication failed with status ${connect.statusCode} after retry`
 		);
+	}
+}
+
+// Bytes that arrived in the same read as the CONNECT response headers were
+// already consumed by parseProxyResponse(). Put the bytes after the header
+// terminator back so the tunneled stream still sees them.
+function unshiftRemainder(socket: net.Socket, buffered: Buffer): void {
+	const endOfHeaders = buffered.indexOf('\r\n\r\n');
+	if (endOfHeaders === -1) {
+		return;
+	}
+	const remainder = buffered.subarray(endOfHeaders + 4);
+	if (remainder.length > 0) {
+		socket.unshift(remainder);
 	}
 }
 

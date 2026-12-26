@@ -90,6 +90,11 @@ describe('SocksProxyAgent', () => {
 			assert.equal(socksServerUrl.hostname, agent.proxy.host);
 			assert.equal(+socksServerUrl.port, agent.proxy.port);
 		});
+		it('should trim brackets from an IPv6 literal proxy host', () => {
+			const agent = new SocksProxyAgent('socks5h://[::1]:1080');
+			assert.equal(agent.proxy.host, '::1');
+			assert.equal(agent.proxy.port, 1080);
+		});
 		it('should respect `timeout` option during connection to socks server', async () => {
 			const agent = new SocksProxyAgent(socksServerUrl, { timeout: 1 });
 
@@ -269,6 +274,29 @@ describe('SocksProxyAgent', () => {
 
 			const body = await json(res);
 			assert.equal('bar', body.foo);
+		});
+
+		it('should verify the certificate against an IP address host', async () => {
+			httpsServer.once('request', function (req, res) {
+				res.end();
+			});
+
+			let checkedHost: string | undefined;
+			const res = await req(
+				`https://127.0.0.1:${httpsServerUrl.port}/foo`,
+				{
+					agent: new SocksProxyAgent(socksServerUrl),
+					ca: fs.readFileSync(
+						path.resolve(__dirname, 'ssl-cert-snakeoil.pem')
+					),
+					checkServerIdentity(host) {
+						checkedHost = host;
+						return undefined;
+					},
+				}
+			);
+			assert.equal(200, res.statusCode);
+			assert.equal(checkedHost, '127.0.0.1');
 		});
 	});
 
