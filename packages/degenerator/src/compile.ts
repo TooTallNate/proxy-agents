@@ -12,6 +12,13 @@ export interface CompileOptions {
 
 const SANDBOX_FUNCTION_PREFIX = '__degeneratorSandboxFunction:';
 
+// Rejects the compiled function call whose QuickJS code is currently running.
+// An async sandbox function's promise remembers it, so that an error thrown
+// while running the QuickJS jobs that continue that call (like an
+// `InternalError: interrupted` from an interrupt handler) rejects the call.
+// Without this, the call would never settle.
+let currentCallReject: ((err: unknown) => void) | undefined;
+
 export function compile<R = unknown, A extends unknown[] = []>(
 	vm: QuickJS,
 	code: string,
@@ -45,15 +52,29 @@ export function compile<R = unknown, A extends unknown[] = []>(
 		let promiseHandle: JSValueHandle | undefined;
 		let resolvedHandle: JSValueHandle | undefined;
 		try {
-			const result = vm.callFunction(
-				fn,
-				vm.undefined,
-				...args.map((arg) => hostToQuickJSHandle(vm, arg))
-			);
-			promiseHandle = result;
-			const resolvedResultP = vm.resolvePromise(promiseHandle);
-			vm.executePendingJobs();
-			const resolvedResult = await resolvedResultP;
+			let rejectCall!: (err: unknown) => void;
+			const jobError = new Promise<never>((_, reject) => {
+				rejectCall = reject;
+			});
+			const prevCallReject = currentCallReject;
+			currentCallReject = rejectCall;
+			let resolvedResultP;
+			try {
+				const result = vm.callFunction(
+					fn,
+					vm.undefined,
+					...args.map((arg) => hostToQuickJSHandle(vm, arg))
+				);
+				promiseHandle = result;
+				resolvedResultP = vm.resolvePromise(promiseHandle);
+				vm.executePendingJobs();
+			} finally {
+				currentCallReject = prevCallReject;
+			}
+			const resolvedResult = await Promise.race([
+				resolvedResultP,
+				jobError,
+			]);
 			if ('error' in resolvedResult) {
 				const dumped = vm.dump(resolvedResult.error);
 				resolvedResult.error.dispose();
@@ -149,14 +170,15 @@ function hostToQuickJSHandle(vm: QuickJS, val: unknown): JSValueHandle {
 		return val ? vm.true : vm.false;
 	} else if (types.isPromise(val)) {
 		const promise = vm.newPromise();
+		const callReject = currentCallReject;
 		val.then(
 			(r: unknown) => {
 				promise.resolve(hostToQuickJSHandle(vm, r));
-				vm.executePendingJobs();
+				executePendingJobs(vm, callReject);
 			},
 			(err: unknown) => {
 				promise.reject(hostToQuickJSHandle(vm, err));
-				vm.executePendingJobs();
+				executePendingJobs(vm, callReject);
 			}
 		);
 		return promise.handle;
@@ -164,4 +186,22 @@ function hostToQuickJSHandle(vm: QuickJS, val: unknown): JSValueHandle {
 		return vm.newError(val);
 	}
 	throw new Error(`Unsupported value: ${val}`);
+}
+
+// Run the QuickJS jobs that continue the compiled function call that
+// `callReject` belongs to. If a job throws, reject that call.
+function executePendingJobs(
+	vm: QuickJS,
+	callReject: ((err: unknown) => void) | undefined
+): void {
+	const prevCallReject = currentCallReject;
+	currentCallReject = callReject;
+	try {
+		vm.executePendingJobs();
+	} catch (err: unknown) {
+		if (!callReject) throw err;
+		callReject(err);
+	} finally {
+		currentCallReject = prevCallReject;
+	}
 }

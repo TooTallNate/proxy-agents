@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import { URL } from 'url';
+import { vi } from 'vitest';
 // @ts-expect-error no types
 import socks from 'socksv5';
 import { listen } from 'async-listen';
@@ -152,6 +153,93 @@ describe('PacProxyAgent', () => {
 			const resolver = await agent.getResolver();
 			const proxy = await resolver('https://example.com/test');
 			assert.equal(proxy, 'PROXY http-proxy.example.org:443;');
+		});
+	});
+
+	describe('evaluation timeout', () => {
+		// Make time pass quickly: every `Date.now()` call advances it by one
+		// second, so the 10 second timeout is reached after a few checks
+		beforeEach(() => {
+			const now = Date.now();
+			let calls = 0;
+			vi.spyOn(Date, 'now').mockImplementation(
+				() => now + calls++ * 1000
+			);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it('should interrupt an endless loop in `FindProxyForURL()`', async () => {
+			function FindProxyForURL(url: string, host: string) {
+				if (host === 'loop.example.com') {
+					for (;;);
+				}
+				return 'PROXY proxy.example.com:8080';
+			}
+
+			const agent = new PacProxyAgent(
+				`data:,${encodeURIComponent(FindProxyForURL.toString())}`
+			);
+
+			await assert.rejects(
+				(async () => {
+					await req('http://loop.example.com/', { agent });
+				})(),
+				/PAC file evaluation was interrupted after running for more than 10000ms/
+			);
+
+			// The same resolver still works afterwards
+			const resolver = await agent.getResolver();
+			assert.equal(
+				await resolver('http://example.com/'),
+				'PROXY proxy.example.com:8080'
+			);
+		});
+
+		it('should interrupt an endless loop after an async sandbox function', async () => {
+			function FindProxyForURL(url: string, host: string) {
+				// @ts-expect-error `bar()` is passed in via `sandbox`
+				bar();
+				if (host === 'loop.example.com') {
+					for (;;);
+				}
+				return 'PROXY proxy.example.com:8080';
+			}
+
+			function asyncBar() {
+				return Promise.resolve('bar');
+			}
+			asyncBar.async = true;
+
+			const agent = new PacProxyAgent(
+				`data:,${encodeURIComponent(FindProxyForURL.toString())}`,
+				{ sandbox: { bar: asyncBar } }
+			);
+
+			const resolver = await agent.getResolver();
+			await assert.rejects(
+				resolver('http://loop.example.com/'),
+				/interrupted/
+			);
+			assert.equal(
+				await resolver('http://example.com/'),
+				'PROXY proxy.example.com:8080'
+			);
+		});
+
+		it('should interrupt an endless loop in the PAC file body', async () => {
+			const agent = new PacProxyAgent(
+				`data:,${encodeURIComponent(
+					'for (;;); function FindProxyForURL() { return "DIRECT"; }'
+				)}`
+			);
+
+			await assert.rejects(
+				agent.getResolver(),
+				/PAC file evaluation was interrupted after running for more than 10000ms/
+			);
 		});
 	});
 

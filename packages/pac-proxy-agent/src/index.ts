@@ -30,6 +30,53 @@ const quickjsWasm = readFile(
 const debug = createDebug('pac-proxy-agent');
 
 /**
+ * How long the PAC file's JavaScript may run without a break (in ms) before
+ * it is interrupted. Time spent waiting on async functions like
+ * `dnsResolve()` doesn't count. A PAC file never needs anywhere near this
+ * long, so hitting it means the code is stuck, e.g. in an endless loop,
+ * which would otherwise block the event loop forever.
+ */
+const PAC_EVALUATION_TIMEOUT = 10_000;
+
+/**
+ * Creates a QuickJS `interruptHandler` that interrupts the PAC file's code
+ * once it has run for `PAC_EVALUATION_TIMEOUT` ms without a break.
+ * QuickJS code always runs synchronously, so a run lasts until the
+ * current host task yields to the microtask queue.
+ */
+function createInterruptHandler(): () => boolean {
+	let runStart = 0;
+	return () => {
+		const now = Date.now();
+		if (!runStart) {
+			runStart = now;
+			queueMicrotask(() => {
+				runStart = 0;
+			});
+		}
+		return now - runStart > PAC_EVALUATION_TIMEOUT;
+	};
+}
+
+/**
+ * Replaces the `InternalError: interrupted` error that QuickJS throws when
+ * the interrupt handler stops the PAC file's code with a clearer one.
+ */
+function toEvaluationError(err: unknown): unknown {
+	if (
+		err instanceof Error &&
+		(err.message === 'interrupted' ||
+			err.message.endsWith('InternalError: interrupted'))
+	) {
+		return new Error(
+			`PAC file evaluation was interrupted after running for more than ${PAC_EVALUATION_TIMEOUT}ms`,
+			{ cause: err }
+		);
+	}
+	return err;
+}
+
+/**
  * Sanitizes PAC proxy result strings by replacing any embedded
  * credentials (userinfo) with `<credentials>` for safe logging.
  *
@@ -159,7 +206,10 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 		try {
 			// (Re)load the contents of the PAC file URI
 			const [qjs, code] = await Promise.all([
-				QuickJS.create({ wasm: await quickjsWasm }),
+				QuickJS.create({
+					wasm: await quickjsWasm,
+					interruptHandler: createInterruptHandler(),
+				}),
 				this.loadPacFile(),
 			]);
 
@@ -199,7 +249,7 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 				);
 				return this.resolver;
 			}
-			throw err;
+			throw toEvaluationError(err);
 		}
 	}
 
@@ -246,7 +296,12 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 		);
 
 		debug('url: %s', url);
-		let result = await resolver(url);
+		let result: string;
+		try {
+			result = await resolver(url);
+		} catch (err: unknown) {
+			throw toEvaluationError(err);
+		}
 
 		// Default to "DIRECT" if a falsey value was returned (or nothing)
 		if (!result) {
