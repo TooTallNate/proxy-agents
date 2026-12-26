@@ -79,6 +79,11 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 	constructor(proxy: Uri | URL, opts?: HttpsProxyAgentOptions<Uri>) {
 		super(opts);
 		this.options = { path: undefined };
+		if (opts?.timeout !== undefined) {
+			// Let Node.js apply the timeout to the socket once the tunnel is up,
+			// like it does for the sockets of a regular `http.Agent`.
+			this.options.timeout = opts.timeout;
+		}
 		this.proxy = typeof proxy === 'string' ? new URL(proxy) : proxy;
 		this.proxyHeaders = opts?.headers ?? {};
 		debug('Creating new HttpsProxyAgent instance: %o', this.proxy.href);
@@ -163,10 +168,13 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 		}
 
 		const proxyResponsePromise = parseProxyResponse(socket);
+		const removeTimeoutListener = destroyOnTimeout(socket);
 
 		socket.write(`${payload}\r\n`);
 
-		const { connect, buffered } = await proxyResponsePromise;
+		const { connect, buffered } = await proxyResponsePromise.finally(
+			removeTimeoutListener
+		);
 		req.emit('proxyConnect', connect);
 		this.emit('proxyConnect', connect, req);
 		req.emit('proxy', { proxy: this.proxy.href, socket });
@@ -179,10 +187,17 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 				// The proxy is connecting to a TLS server, so upgrade
 				// this socket connection to a TLS connection.
 				debug('Upgrading socket connection to TLS');
-				return tls.connect({
-					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
+				return moveTimeout(
 					socket,
-				});
+					tls.connect({
+						...omit(
+							setServernameFromNonIpHost(opts),
+							'path',
+							'port'
+						),
+						socket,
+					})
+				);
 			}
 
 			return socket;
@@ -287,9 +302,12 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 		}
 
 		const proxyResponsePromise = parseProxyResponse(socket);
+		const removeTimeoutListener = destroyOnTimeout(socket);
 		socket.write(`${payload}\r\n`);
 
-		const { connect, buffered } = await proxyResponsePromise;
+		const { connect, buffered } = await proxyResponsePromise.finally(
+			removeTimeoutListener
+		);
 		req.emit('proxyConnect', connect);
 		this.emit('proxyConnect', connect, req);
 
@@ -299,10 +317,17 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 
 			if (opts.secureEndpoint) {
 				debug('Upgrading socket connection to TLS');
-				return tls.connect({
-					...omit(setServernameFromNonIpHost(opts), 'path', 'port'),
+				return moveTimeout(
 					socket,
-				});
+					tls.connect({
+						...omit(
+							setServernameFromNonIpHost(opts),
+							'path',
+							'port'
+						),
+						socket,
+					})
+				);
 			}
 
 			return socket;
@@ -328,6 +353,34 @@ function unshiftRemainder(socket: net.Socket, buffered: Buffer): void {
 	if (remainder.length > 0) {
 		socket.unshift(remainder);
 	}
+}
+
+// A `timeout` option is passed on to `net.connect()` or `tls.connect()`, which
+// only emits "timeout" on the socket. Nothing else listens for it until the
+// socket is handed to the HTTP client, so destroy the socket if it times out
+// while waiting for the CONNECT response. Returns a function that removes the
+// listener again.
+function destroyOnTimeout(socket: net.Socket): () => void {
+	function ontimeout() {
+		debug('Proxy connection timed out');
+		socket.destroy(new Error('Proxy connection timed out'));
+	}
+	socket.once('timeout', ontimeout);
+	return () => socket.removeListener('timeout', ontimeout);
+}
+
+// The HTTP client gets the TLS socket, so the idle timeout set on the
+// underlying proxy socket has to move to the TLS socket for its "timeout"
+// event to reach the request.
+function moveTimeout(
+	socket: net.Socket,
+	tlsSocket: tls.TLSSocket
+): tls.TLSSocket {
+	if (socket.timeout) {
+		tlsSocket.setTimeout(socket.timeout);
+		socket.setTimeout(0);
+	}
+	return tlsSocket;
 }
 
 function resume(socket: net.Socket | tls.TLSSocket): void {
