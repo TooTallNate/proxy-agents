@@ -43,7 +43,7 @@ export const makeDataUriToBuffer =
 		const type = meta[0] || 'text/plain';
 		let typeFull = type;
 		for (let i = 1; i < meta.length; i++) {
-			if (meta[i] === 'base64') {
+			if (/^ *base64 *$/i.test(meta[i])) {
 				base64 = true;
 			} else if (meta[i]) {
 				typeFull += `;${meta[i]}`;

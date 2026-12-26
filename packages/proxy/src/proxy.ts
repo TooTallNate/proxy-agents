@@ -1,4 +1,3 @@
-import assert from 'assert';
 import * as net from 'net';
 import * as http from 'http';
 import * as os from 'os';
@@ -32,7 +31,12 @@ export interface ProxyServer extends http.Server {
 export function createProxy(server?: http.Server): ProxyServer {
 	if (!server) server = http.createServer();
 	server.on('request', onrequestListener);
-	server.on('connect', onconnect);
+	server.on('connect', function (this: ProxyServer, req, socket, head) {
+		onconnect.call(this, req, socket as net.Socket, head).catch((err) => {
+			debug.request('CONNECT %s failed:\n%s', req.url, err.stack || err);
+			socket.destroy();
+		});
+	});
 	return server;
 }
 
@@ -360,10 +364,6 @@ async function onconnect(
 	head: Buffer
 ) {
 	debug.request('%s %s HTTP/%s ', req.method, req.url, req.httpVersion);
-	assert(
-		!head || 0 == head.length,
-		'"head" should be empty for proxy requests'
-	);
 
 	let res: http.ServerResponse | null;
 	let gotResponse = false;
@@ -440,6 +440,9 @@ async function onconnect(
 			res = null;
 		}
 
+		// forward any data that the client sent along with the CONNECT request
+		if (head.length) target.write(head);
+
 		socket.pipe(target);
 		target.pipe(socket);
 	}
@@ -463,6 +466,8 @@ async function onconnect(
 			res.detachSocket(socket);
 		}
 		socket.end();
+		// discard any unread data, so that the client's "end" is seen
+		socket.resume();
 	}
 	res.once('finish', onfinish);
 
@@ -480,7 +485,8 @@ async function onconnect(
 		return;
 	}
 
-	socket.resume();
+	// the socket stays paused until it is piped to the target, so that
+	// data sent while connecting is not lost
 
 	if (!req.url) {
 		throw new TypeError('No "url" provided');

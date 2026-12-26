@@ -3,6 +3,16 @@ import { toBuffer } from './util';
 
 describe('get-uri', () => {
 	describe('"data:" protocol', () => {
+		it('should recognize base64 marker variants', async () => {
+			for (const uri of [
+				'data:text/plain; BASE64,aGVsbG8=',
+				new URL('data:text/plain;BaSe64,aGVsbG8='),
+			]) {
+				const stream = await getUri(uri);
+				expect((await toBuffer(stream)).toString()).toEqual('hello');
+			}
+		});
+
 		it('should preserve UTF-8 and literal nonstandard percent escapes', async () => {
 			const stream = await getUri('data:,你好%FF%u2026');
 			expect(await toBuffer(stream)).toEqual(
