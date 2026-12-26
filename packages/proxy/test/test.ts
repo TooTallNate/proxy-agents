@@ -227,6 +227,28 @@ describe('proxy', () => {
 		socket.destroy();
 	});
 
+	it('should forward data sent before the CONNECT response', async () => {
+		const target = net.createServer((s) => s.pipe(s));
+		const targetUrl = await listen(target);
+		const socket = net.connect({ port: +proxyUrl.port });
+		await once(socket, 'connect');
+
+		// sent while the proxy is still connecting to the target
+		proxy.once('connect', () => socket.write('bar'));
+
+		const host = `localhost:${targetUrl.port}`;
+		socket.write(`CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\nfoo`);
+
+		socket.setEncoding('utf8');
+		let data = '';
+		for await (const chunk of socket) {
+			data += chunk;
+			if (data.endsWith('foobar')) break;
+		}
+		assert(0 == data.indexOf('HTTP/1.1 200 Connection established\r\n'));
+		target.close();
+	});
+
 	describe('URL length validation', () => {
 		it('should reject HTTP requests with excessively long URLs', async () => {
 			const socket = net.connect({ port: +proxyUrl.port });

@@ -351,6 +351,30 @@ describe('PacProxyAgent', () => {
 	});
 
 	describe('FindProxyForURL() arguments', () => {
+		it('should include a non-default port in the URL', async () => {
+			let pacUrl = '';
+			function FindProxyForURL(url: string) {
+				// @ts-expect-error `record()` is passed in via `sandbox`
+				record(url);
+				return 'PROXY 127.0.0.1:1';
+			}
+
+			const uri = `data:,${encodeURIComponent(String(FindProxyForURL))}`;
+			const agent = new PacProxyAgent(uri, {
+				sandbox: {
+					record(url: string) {
+						pacUrl = url;
+					},
+				},
+			});
+
+			// The PAC script only sees the URL, so the request itself
+			// is not expected to get anywhere
+			const r = http.get('http://intended.example:8080/test', { agent });
+			await once(r, 'error');
+			assert.equal(pacUrl, 'http://intended.example:8080/test');
+		});
+
 		it('should append an origin-form request path to the host as-is', async () => {
 			httpServer.once('request', function (req, res) {
 				res.end(JSON.stringify({ url: req.url }));

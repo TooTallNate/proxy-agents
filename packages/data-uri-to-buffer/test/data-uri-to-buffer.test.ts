@@ -6,6 +6,40 @@ describe('node', () => doTest(node));
 describe('baseline', () => doTest(baseline));
 
 function doTest(dataUriToBuffer: typeof baseline) {
+	it('should recognize base64 markers with ASCII case and spaces', function () {
+		for (const marker of [
+			'BASE64',
+			'BaSe64',
+			' base64',
+			'   BASE64',
+			'base64   ',
+		]) {
+			for (const uri of [
+				`data:text/plain;charset=UTF-8;${marker},aGVsbG8=`,
+				new URL(`data:text/plain;charset=UTF-8;${marker},aGVsbG8=`),
+			]) {
+				const parsed = dataUriToBuffer(uri);
+				assert.equal(Buffer.from(parsed.buffer).toString(), 'hello');
+				assert.equal(parsed.type, 'text/plain');
+				assert.equal(parsed.typeFull, 'text/plain;charset=UTF-8');
+				assert.equal(parsed.charset, 'UTF-8');
+			}
+		}
+	});
+
+	it('should keep base64 markers distinct from named parameters', function () {
+		const parsed = dataUriToBuffer(
+			'data:text/plain; BASE64;charset=UTF-8,YQ=='
+		);
+		assert.equal(Buffer.from(parsed.buffer).toString(), 'a');
+		assert.equal(parsed.typeFull, 'text/plain;charset=UTF-8');
+		for (const parameter of ['base64=1', 'x=BASE64', 'x-base64']) {
+			const plain = dataUriToBuffer(`data:text/plain;${parameter},YQ==`);
+			assert.equal(Buffer.from(plain.buffer).toString(), 'YQ==');
+			assert.equal(plain.typeFull, `text/plain;${parameter}`);
+		}
+	});
+
 	it('should UTF-8 encode unescaped data without transcoding percent bytes', function () {
 		for (const text of ['héllo', '你好', '€5', '😀', '\ud800']) {
 			for (const uri of [

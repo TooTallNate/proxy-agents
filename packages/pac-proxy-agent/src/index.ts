@@ -247,7 +247,7 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 			path.startsWith('/')
 				? new URL(`${protocol}//${host}${path}`)
 				: new URL(path, `${protocol}//${host}`),
-			defaultPort ? undefined : { port: opts.port }
+			opts.port === defaultPort ? undefined : { port: String(opts.port) }
 		);
 
 		debug('url: %s', url);
