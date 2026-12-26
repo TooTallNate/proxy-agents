@@ -18,7 +18,14 @@ export interface IBufferConversions {
 export const makeDataUriToBuffer =
 	(convert: IBufferConversions) =>
 	(uri: string | URL): ParsedDataURI => {
-		uri = String(uri);
+		// A `URL` object has already split off its fragment, so drop it. A
+		// string is left as-is, since it may contain a literal "#" that isn't
+		// a fragment, like the colors in a hand-written SVG data URI.
+		if (typeof uri !== 'string') {
+			uri = String(uri);
+			const hash = uri.indexOf('#');
+			if (hash !== -1) uri = uri.substring(0, hash);
+		}
 
 		if (!/^data:/i.test(uri)) {
 			throw new TypeError(
