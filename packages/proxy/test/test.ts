@@ -33,6 +33,88 @@ describe('proxy', () => {
 		server.removeAllListeners('request');
 	});
 
+	// Sends one raw request to the proxy and returns the status line
+	async function rawRequest(data: string): Promise<string> {
+		const socket = net.connect({ port: +proxyUrl.port });
+		await once(socket, 'connect');
+		socket.setEncoding('utf8');
+		socket.write(data);
+		const [answer] = await once(socket, 'data');
+		socket.destroy();
+		return String(answer).split('\r\n')[0];
+	}
+
+	// The proxy still answers a normal request, so it hasn't crashed
+	async function expectProxyAlive() {
+		server.once('request', (_req, res) => res.end());
+		const status = await rawRequest(
+			`GET ${serverUrl.href} HTTP/1.1\r\nHost: ${serverUrl.host}\r\nConnection: close\r\n\r\n`
+		);
+		expect(status).toEqual('HTTP/1.1 200 OK');
+	}
+
+	describe('malformed requests', () => {
+		it.each(['http://[', 'http://?', '//a:b@[', '//', 'http://a:99999/'])(
+			'should respond 400 to the request URL %j',
+			async (target) => {
+				const status = await rawRequest(
+					`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`
+				);
+				expect(status).toEqual('HTTP/1.1 400 Bad Request');
+				await expectProxyAlive();
+			}
+		);
+
+		it('should respond 400 to more than one "Host" header', async () => {
+			const status = await rawRequest(
+				`GET ${serverUrl.href} HTTP/1.1\r\nHost: a\r\nHost: b\r\nConnection: close\r\n\r\n`
+			);
+			expect(status).toEqual('HTTP/1.1 400 Bad Request');
+			await expectProxyAlive();
+		});
+
+		it('should not forward the hop-by-hop "Trailer" request header', async () => {
+			let trailer: string | undefined = 'not called';
+			server.once('request', (req, res) => {
+				trailer = req.headers.trailer;
+				res.end();
+			});
+			const status = await rawRequest(
+				`GET ${serverUrl.href} HTTP/1.1\r\nHost: ${serverUrl.host}\r\nTrailer: x\r\nConnection: close\r\n\r\n`
+			);
+			expect(status).toEqual('HTTP/1.1 200 OK');
+			expect(trailer).toBeUndefined();
+			await expectProxyAlive();
+		});
+
+		it.each([
+			['200 OK\r\nTrailer: x', '200 OK'],
+			['099 Odd', '502 Bad Gateway'],
+		])(
+			'should survive the upstream response %j',
+			async (head, expected) => {
+				const upstream = net.createServer((s) => {
+					s.on('error', () => {
+						// the proxy may reset the connection
+					});
+					s.once('data', () =>
+						s.end(`HTTP/1.1 ${head}\r\nContent-Length: 0\r\n\r\n`)
+					);
+				});
+				const url = await listen(upstream);
+				try {
+					const status = await rawRequest(
+						`GET http://${url.host}/ HTTP/1.1\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n`
+					);
+					expect(status).toEqual(`HTTP/1.1 ${expected}`);
+				} finally {
+					upstream.close();
+				}
+				await expectProxyAlive();
+			}
+		);
+	});
+
 	it('should proxy HTTP GET requests (keep-alive)', async () => {
 		let requestCount = 0;
 

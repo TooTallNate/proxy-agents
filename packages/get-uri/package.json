@@ -1,6 +1,6 @@
 {
   "name": "get-uri",
-  "version": "8.0.1",
+  "version": "8.0.2",
   "type": "module",
   "description": "Returns a `stream.Readable` from a URI string",
   "exports": {
@@ -48,7 +48,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
-    "basic-ftp": "^6.2.3",
+    "basic-ftp": "^6.2.4",
     "data-uri-to-buffer": "workspace:*",
     "debug": "catalog:"
   },
