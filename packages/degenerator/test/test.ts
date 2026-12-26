@@ -206,5 +206,49 @@ describe('degenerator()', () => {
 			assert.strictEqual(err.message, 'fail');
 			assert(err.stack?.includes('at u (/foo/bar/baz.js:'));
 		});
+		it('should not leak QuickJS memory when calling sandbox functions', async () => {
+			const resolveHost = async (host: string) => `${host}.resolved`;
+			const failHost = async () => {
+				throw new Error('not found');
+			};
+			const hostLength = (host: string) => host.length;
+			function check(host: string): string {
+				let failed = '';
+				try {
+					failHost();
+				} catch (err) {
+					failed = String(err);
+				}
+				return resolveHost(host) + hostLength(host) + failed;
+			}
+			const fn = compile<string, [string]>(qjs, `${check}`, 'check', {
+				names: ['resolveHost', 'failHost'],
+				sandbox: { resolveHost, failHost, hostLength },
+			});
+
+			for (let i = 0; i < 100; i++) {
+				await fn(`warmup${i}`);
+			}
+			const before = qjs.getMemoryUsage();
+			const calls = 1000;
+			for (let i = 0; i < calls; i++) {
+				assert.equal(
+					await fn(`host${i}`),
+					`host${i}.resolved${`host${i}`.length}Error: not found`
+				);
+			}
+			const after = qjs.getMemoryUsage();
+
+			// Before the fix, every call leaked several QuickJS objects
+			// and allocations, so these grew by multiples of `calls`
+			assert(
+				after.objCount - before.objCount < calls / 10,
+				`objCount grew by ${after.objCount - before.objCount}`
+			);
+			assert(
+				after.mallocCount - before.mallocCount < calls / 10,
+				`mallocCount grew by ${after.mallocCount - before.mallocCount}`
+			);
+		});
 	});
 });
