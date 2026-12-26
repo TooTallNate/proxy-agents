@@ -15,7 +15,15 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "brace-expansion@<1.1.21": "^1.1.21",
+      "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1",
+      "fast-uri@>=3.0.0 <3.1.9": "^3.1.9",
+      "flatted@<3.4.2": "^3.4.2",
+      "js-yaml@<3.15.2": "^3.15.2",
+      "js-yaml@>=4.0.0 <4.3.2": "^4.3.2"
+    }
   },
   "devDependencies": {
     "@changesets/cli": "^2.30.0",
@@ -24,8 +32,9 @@
     "eslint": "^7.32.0",
     "eslint-config-prettier": "^8.8.0",
     "prettier": "^2.8.8",
-    "semver": "^7.6.3",
+    "semver": "^7.8.6",
     "turbo": "^2.9.14",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   }
 }
