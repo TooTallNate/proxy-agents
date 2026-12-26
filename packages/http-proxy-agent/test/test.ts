@@ -114,6 +114,32 @@ describe('HttpProxyAgent', () => {
 			const body = await json(res);
 			expect(body.url).toEqual(path);
 		});
+		it('should send an origin-form request path to the proxy as-is', async () => {
+			// `httpServer` acts as the proxy here, so it gets the
+			// absolute-form URL in the request line
+			httpServer.on('request', (req, res) => {
+				res.end(JSON.stringify({ url: req.url }));
+			});
+
+			const agent = new HttpProxyAgent(httpServerUrl);
+
+			try {
+				for (const path of ['//other.example/x', '/a/../../b']) {
+					const r = http.get({
+						host: 'intended.example',
+						port: 80,
+						path,
+						agent,
+					});
+					const [res] = await once(r, 'response');
+					const body = await json(res);
+					expect(body.url).toEqual(`http://intended.example${path}`);
+				}
+			} finally {
+				agent.destroy();
+			}
+		});
+
 		it('should receive the 407 authorization code on the `http.ClientResponse`', async () => {
 			// reject all requests
 			proxy.authenticate = () => false;

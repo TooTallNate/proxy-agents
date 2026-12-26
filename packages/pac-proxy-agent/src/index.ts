@@ -240,8 +240,13 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 		const host =
 			opts.host && net.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
 		const defaultPort = secureEndpoint ? 443 : 80;
+		// An origin-form path (starting with `/`) is appended to the origin
+		// as-is, so that `//other.host/` is not treated as a different host.
+		const { path } = req;
 		const url = Object.assign(
-			new URL(req.path, `${protocol}//${host}`),
+			path.startsWith('/')
+				? new URL(`${protocol}//${host}${path}`)
+				: new URL(path, `${protocol}//${host}`),
 			defaultPort ? undefined : { port: opts.port }
 		);
 

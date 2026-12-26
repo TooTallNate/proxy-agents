@@ -332,6 +332,36 @@ describe('ProxyAgent', () => {
 		});
 	});
 
+	describe('request URL', () => {
+		it('should append an origin-form request path to the Host as-is', async () => {
+			let urlParameter = '';
+			httpServer.once('request', function (req, res) {
+				res.end(JSON.stringify({ url: req.url }));
+			});
+
+			const agent = new ProxyAgent({
+				getProxyForUrl: (u) => {
+					urlParameter = u;
+					return '';
+				},
+			});
+			const path = '//other.example/a/../../b';
+			const r = http.get({
+				host: '127.0.0.1',
+				port: httpServerUrl.port,
+				path,
+				agent,
+			});
+			const [res] = await once(r, 'response');
+			const body = await json(res);
+			assert.equal(body.url, path);
+			assert.equal(
+				urlParameter,
+				`http://127.0.0.1:${httpServerUrl.port}${path}`
+			);
+		});
+	});
+
 	describe('"ws" module', () => {
 		it('should work over "http" proxy to `ws:` URL', async () => {
 			let requestCount = 0;
