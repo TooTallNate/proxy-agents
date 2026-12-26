@@ -30,7 +30,7 @@ export interface ProxyServer extends http.Server {
  */
 export function createProxy(server?: http.Server): ProxyServer {
 	if (!server) server = http.createServer();
-	server.on('request', onrequest);
+	server.on('request', onrequestListener);
 	server.on('connect', function (this: ProxyServer, req, socket, head) {
 		onconnect.call(this, req, socket as net.Socket, head).catch((err) => {
 			debug.request('CONNECT %s failed:\n%s', req.url, err.stack || err);
@@ -53,6 +53,7 @@ const hopByHopHeaders = [
 	'Proxy-Authenticate',
 	'Proxy-Authorization',
 	'TE',
+	'Trailer',
 	'Trailers',
 	'Transfer-Encoding',
 	'Upgrade',
@@ -75,6 +76,31 @@ function* eachHeader(obj: http.IncomingMessage) {
 			key = null;
 		}
 	}
+}
+
+/**
+ * The "request" event listener. `onrequest()` is async, and an error thrown in
+ * it would otherwise be an unhandled rejection, which ends the process.
+ */
+function onrequestListener(
+	this: ProxyServer,
+	req: http.IncomingMessage,
+	res: http.ServerResponse
+) {
+	onrequest.call(this, req, res).catch((err: unknown) => {
+		debug.request(
+			'%s %s failed:\n%s',
+			req.method,
+			req.url,
+			(err as Error)?.stack || err
+		);
+		if (res.headersSent) {
+			req.socket.destroy();
+		} else {
+			res.writeHead(500);
+			res.end();
+		}
+	});
 }
 
 /**
@@ -111,7 +137,28 @@ async function onrequest(
 		return;
 	}
 
-	const parsed = new URL(req.url || '/', 'http://localhost');
+	let parsed: URL;
+	try {
+		parsed = new URL(req.url || '/', 'http://localhost');
+	} catch (_err: unknown) {
+		// e.g. "http://[" or a port above 65535
+		debug.response('HTTP/1.1 400 Bad Request (invalid URL)');
+		res.writeHead(400);
+		res.end('Invalid request URL\n');
+		return;
+	}
+
+	// `http.request()` throws for more than one "Host" header
+	let hostHeaders = 0;
+	for (const [key] of eachHeader(req)) {
+		if (key.toLowerCase() === 'host') hostHeaders++;
+	}
+	if (hostHeaders > 1) {
+		debug.response('HTTP/1.1 400 Bad Request (multiple Host headers)');
+		res.writeHead(400);
+		res.end('Multiple "Host" headers\n');
+		return;
+	}
 
 	// setup outbound proxy request HTTP headers
 	const headers: http.OutgoingHttpHeaders = {};
@@ -240,9 +287,23 @@ async function onrequest(
 		}
 
 		debug.response('HTTP/1.1 %s', proxyRes.statusCode);
-		res.writeHead(proxyRes.statusCode || 200, headers);
-		proxyRes.pipe(res);
 		res.on('finish', onfinish);
+		try {
+			res.writeHead(proxyRes.statusCode || 200, headers);
+		} catch (err: unknown) {
+			// Node.js refuses to send this response on, for example a status
+			// below 100. This runs in an event listener, so a throw here would
+			// end the process.
+			debug.response(
+				'invalid upstream response, sending 502 instead: %s',
+				(err as Error)?.message || err
+			);
+			proxyRes.resume();
+			res.writeHead(502);
+			res.end();
+			return;
+		}
+		proxyRes.pipe(res);
 	});
 
 	proxyReq.on('error', function (err: NodeJS.ErrnoException) {
