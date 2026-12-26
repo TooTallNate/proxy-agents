@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as net from 'net';
+import * as tls from 'tls';
 import * as http from 'http';
 import * as https from 'https';
 import assert from 'assert';
@@ -711,6 +712,91 @@ describe('HttpsProxyAgent', () => {
 				agent.destroy();
 				proxy.close();
 			}
+		});
+	});
+
+	describe('`timeout` option', () => {
+		// Resolves with the request's "error" or "timeout", or rejects if
+		// neither happens within 2 seconds.
+		const waitForTimeout = (
+			url: URL,
+			opts: https.RequestOptions
+		): Promise<Error | 'timeout'> =>
+			new Promise((resolve, reject) => {
+				const timer = setTimeout(
+					() => reject(new Error('request did not time out')),
+					2000
+				);
+				const r = (url.protocol === 'https:' ? https : http).get(
+					url,
+					opts
+				);
+				r.on('error', (err) => {
+					clearTimeout(timer);
+					resolve(err);
+				});
+				r.on('timeout', () => {
+					clearTimeout(timer);
+					r.destroy();
+					resolve('timeout');
+				});
+			});
+
+		const silentProxyTimeout = async (protocol: 'http' | 'https') => {
+			const silentProxy =
+				protocol === 'https'
+					? tls.createServer(sslOptions)
+					: net.createServer();
+			const sockets: net.Socket[] = [];
+			silentProxy.on(
+				protocol === 'https' ? 'secureConnection' : 'connection',
+				(socket: net.Socket) => {
+					socket.on('error', () => {});
+					sockets.push(socket);
+				}
+			);
+			const addr = await listen(silentProxy);
+			const agent = new HttpsProxyAgent(
+				addr.href.replace('tcp', protocol),
+				{ timeout: 100, rejectUnauthorized: false }
+			);
+			try {
+				return await waitForTimeout(serverUrl, { agent });
+			} finally {
+				for (const socket of sockets) socket.destroy();
+				silentProxy.close();
+			}
+		};
+
+		it('should emit "error" on request if HTTP proxy does not answer the CONNECT request in time', async () => {
+			const err = await silentProxyTimeout('http');
+			assert(err instanceof Error);
+			expect(err.message).toEqual('Proxy connection timed out');
+		});
+
+		it('should emit "error" on request if HTTPS proxy does not answer the CONNECT request in time', async () => {
+			const err = await silentProxyTimeout('https');
+			assert(err instanceof Error);
+			expect(err.message).toEqual('Proxy connection timed out');
+		});
+
+		it('should emit "timeout" on request if HTTP server does not respond in time', async () => {
+			// `server` has no "request" listener, so it never responds
+			const agent = new HttpsProxyAgent(proxyUrl, { timeout: 100 });
+			expect(await waitForTimeout(serverUrl, { agent })).toEqual(
+				'timeout'
+			);
+		});
+
+		it('should emit "timeout" on request if HTTPS server does not respond in time', async () => {
+			// `sslServer` has no "request" listener, so it never responds
+			const agent = new HttpsProxyAgent(proxyUrl, { timeout: 100 });
+			expect(
+				await waitForTimeout(sslServerUrl, {
+					agent,
+					rejectUnauthorized: false,
+				})
+			).toEqual('timeout');
 		});
 	});
 });
