@@ -35,7 +35,6 @@ const setServernameFromNonIpHost = <
 	return options;
 };
 
-
 export interface ProxyConnect {
 	socket: net.Socket;
 }
