@@ -1,5 +1,33 @@
 # proxy-agent
 
+## 8.0.4
+
+### Patch Changes
+
+- 1e90fc1: Pass the real request URL to `getProxyForUrl()` when the request path starts with `//`. The URL was built by resolving `req.path` as a relative URL against the `Host` header, so a path like `//other.host/x` produced `http://other.host/x`, and the proxy (or `NO_PROXY`) decision was made for the wrong host. An origin-form path is now appended to the origin verbatim, the same way Node.js sends it.
+- Updated dependencies [c788d8b]
+- Updated dependencies [f99ced4]
+- Updated dependencies [71f8d87]
+- Updated dependencies [668a6d1]
+- Updated dependencies [bd655c6]
+- Updated dependencies [35239c5]
+- Updated dependencies [e84aed7]
+- Updated dependencies [532b8ea]
+- Updated dependencies [1e90fc1]
+- Updated dependencies [060ee0c]
+- Updated dependencies [1e90fc1]
+- Updated dependencies [b7cfe41]
+- Updated dependencies [0322219]
+- Updated dependencies [baff202]
+- Updated dependencies [ae20d30]
+- Updated dependencies [532b8ea]
+- Updated dependencies [608198f]
+  - agent-base@9.0.1
+  - https-proxy-agent@9.1.1
+  - http-proxy-agent@9.1.1
+  - pac-proxy-agent@9.1.2
+  - socks-proxy-agent@10.1.1
+
 ## 8.0.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "degenerator",
-  "version": "7.0.2",
+  "version": "7.0.3",
   "type": "module",
   "description": "Compiles sync functions into async generator functions",
   "exports": {

@@ -1,5 +1,11 @@
 # proxy-agent-negotiate
 
+## 1.1.1
+
+### Patch Changes
+
+- 1428e29: Include the MIT `LICENSE` file in the published package. The package was already MIT licensed in `package.json`, but `packages/negotiate` was the only package in the repo without a `LICENSE` file, so the npm tarball didn't contain the license text.
+
 ## 1.1.0
 
 ### Minor Changes

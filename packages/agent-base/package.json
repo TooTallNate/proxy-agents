@@ -1,6 +1,6 @@
 {
   "name": "agent-base",
-  "version": "9.0.0",
+  "version": "9.0.1",
   "type": "module",
   "description": "Turn a function into an `http.Agent` instance",
   "exports": {

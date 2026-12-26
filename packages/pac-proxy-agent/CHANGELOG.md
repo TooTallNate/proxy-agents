@@ -1,5 +1,36 @@
 # pac-proxy-agent
 
+## 9.1.2
+
+### Patch Changes
+
+- 060ee0c: Stop a PAC file that never finishes, like one with an endless loop, from blocking the event loop forever. `PacProxyAgent` now interrupts the PAC file's code once it has run for 10 seconds without a break (time spent waiting on async functions like `dnsResolve()` doesn't count), and the request fails with a "PAC file evaluation was interrupted" error. degenerator now rejects a compiled function call when the QuickJS jobs continuing it throw, as an interrupted job does, instead of leaving the call pending forever with an unhandled rejection.
+- 1e90fc1: Pass the real target host to `FindProxyForURL()` when the request path starts with `//`. The URL was built by resolving `req.path` as a relative URL, so a path like `//other.host/x` made the PAC script see `other.host` as both the URL host and the `host` argument, and pick a proxy for the wrong host. An origin-form path is now appended to the target origin as-is.
+- b7cfe41: Include a non-default port in the URL passed to `FindProxyForURL()`. The check that was meant to add the port was always false, so a request to `http://example.com:8080/` reached the PAC script as `http://example.com/`. The port is now in the URL unless it's the default for the protocol, so PAC scripts that match on the port in `url` may now pick a different proxy for those requests.
+- 0322219: Require `quickjs-wasi` 3.11.0 or newer (was 3.0.0). The 3.x releases since then fix bugs these packages can hit while running PAC files: values like `false` and `null` passed into the VM could be corrupted (3.0.1), disposing a host-callback argument could double-free and corrupt the heap (3.3.1), deep recursion in a PAC file could overflow the WebAssembly stack instead of throwing (3.6.2), and the unused resolver of every promise returned from `dnsResolve()` or `isResolvable()` stayed alive until the VM was disposed (3.6.3).
+- Updated dependencies [c788d8b]
+- Updated dependencies [f99ced4]
+- Updated dependencies [71f8d87]
+- Updated dependencies [890a208]
+- Updated dependencies [95929c6]
+- Updated dependencies [668a6d1]
+- Updated dependencies [bd655c6]
+- Updated dependencies [35239c5]
+- Updated dependencies [e84aed7]
+- Updated dependencies [532b8ea]
+- Updated dependencies [1e90fc1]
+- Updated dependencies [0322219]
+- Updated dependencies [baff202]
+- Updated dependencies [ae20d30]
+- Updated dependencies [532b8ea]
+- Updated dependencies [608198f]
+  - agent-base@9.0.1
+  - https-proxy-agent@9.1.1
+  - get-uri@8.0.3
+  - http-proxy-agent@9.1.1
+  - pac-resolver@9.0.3
+  - socks-proxy-agent@10.1.1
+
 ## 9.1.1
 
 ### Patch Changes
