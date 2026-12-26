@@ -320,6 +320,27 @@ describe('HttpsProxyAgent', () => {
 			expect(err.message).toMatch(/self( |-)signed certificate/);
 		});
 
+		it('should verify the certificate against an IP address host', async () => {
+			sslServer.once('request', (_req, res) => {
+				res.end();
+			});
+
+			let checkedHost: string | undefined;
+			const res = await req(
+				`https://127.0.0.1:${sslServerUrl.port}/foo`,
+				{
+					agent: new HttpsProxyAgent(proxyUrl),
+					ca: sslOptions.cert,
+					checkServerIdentity(host) {
+						checkedHost = host;
+						return undefined;
+					},
+				}
+			);
+			expect(res.statusCode).toEqual(200);
+			expect(checkedHost).toEqual('127.0.0.1');
+		});
+
 		testIf(
 			nodeVersion >= 18,
 			'should work over an HTTP proxy',
