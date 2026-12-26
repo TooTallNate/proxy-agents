@@ -242,7 +242,7 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 		const defaultPort = secureEndpoint ? 443 : 80;
 		const url = Object.assign(
 			new URL(req.path, `${protocol}//${host}`),
-			defaultPort ? undefined : { port: opts.port }
+			opts.port === defaultPort ? undefined : { port: String(opts.port) }
 		);
 
 		debug('url: %s', url);
