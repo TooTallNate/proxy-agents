@@ -6,6 +6,58 @@ describe('node', () => doTest(node));
 describe('baseline', () => doTest(baseline));
 
 function doTest(dataUriToBuffer: typeof baseline) {
+	const fetchBytes = async (uri: string | URL) =>
+		Buffer.from(await (await fetch(uri)).arrayBuffer());
+
+	it('should drop the fragment of a `URL` object, like fetch()', async function () {
+		for (const input of [
+			'data:text/plain,hi#top',
+			'data:text/plain,hi#',
+			'data:text/plain;base64,aGk=#a#b',
+			'data:image/svg+xml,<svg fill="%23fff"/>#frag',
+		]) {
+			const uri = new URL(input);
+			const parsed = dataUriToBuffer(uri);
+			assert.deepEqual(Buffer.from(parsed.buffer), await fetchBytes(uri));
+		}
+		assert.equal(
+			Buffer.from(
+				dataUriToBuffer(new URL('data:text/plain,hi#top')).buffer
+			).toString(),
+			'hi'
+		);
+	});
+
+	it('should keep a literal "#" in a string URI', function () {
+		const parsed = dataUriToBuffer("data:image/svg+xml,<svg fill='#fff'/>");
+		assert.equal(
+			Buffer.from(parsed.buffer).toString(),
+			"<svg fill='#fff'/>"
+		);
+	});
+
+	it('should ignore whitespace and missing padding in base64 data, like fetch()', async function () {
+		for (const input of [
+			'data:;base64,aGVs bG8=',
+			'data:;base64,aGVs%20bG8=',
+			'data:;base64,aGVs%09bG8=',
+			'data:;base64,aGVsbG8=%0A',
+			'data:;base64,aG%0CVs%0DbG8=',
+			'data:;base64,aGVsbG8',
+			'data:;base64,aGVsbA',
+			'data:;base64,aGVs bA',
+		]) {
+			for (const uri of [input, new URL(input)]) {
+				const parsed = dataUriToBuffer(uri);
+				assert.deepEqual(
+					Buffer.from(parsed.buffer),
+					await fetchBytes(uri),
+					String(uri)
+				);
+			}
+		}
+	});
+
 	it('should recognize base64 markers with ASCII case and spaces', function () {
 		for (const marker of [
 			'BASE64',

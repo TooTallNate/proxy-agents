@@ -6,6 +6,12 @@ function base64ToArrayBuffer(base64: string) {
 	const chars =
 		'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+	// Ignore ASCII whitespace and allow the "=" padding to be left out
+	base64 = base64.replace(/[\t\n\f\r ]/g, '');
+	// (a single leftover character can't encode a byte, so it's dropped)
+	if (base64.length % 4 === 1) base64 = base64.slice(0, -1);
+	while (base64.length % 4 !== 0) base64 += '=';
+
 	const bytes = [];
 
 	for (let i = 0; i < base64.length; i += 4) {
