@@ -146,14 +146,20 @@ export class HttpProxyAgent<Uri extends string> extends Agent {
 		}
 
 		const base = `${protocol}//${hostname}`;
-		const url = new URL(req.path, base);
+		// An origin-form path (starting with `/`) is appended to the origin
+		// as-is, the way Node.js sends it without an agent. Resolving it as a
+		// relative URL would treat `//other.host/` as a different authority
+		// and normalize away `..` segments.
+		const { path } = req;
+		const originForm = path.startsWith('/');
+		const url = new URL(originForm ? '/' : path, base);
 		if (opts.port !== 80) {
 			url.port = String(opts.port);
 		}
 
 		// Change the `http.ClientRequest` instance's "path" field
 		// to the absolute path of the URL that will be requested.
-		req.path = String(url);
+		req.path = originForm ? url.origin + path : String(url);
 
 		// Inject the `Proxy-Authorization` header if necessary.
 

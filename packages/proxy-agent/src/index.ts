@@ -142,7 +142,12 @@ export class ProxyAgent extends Agent {
 			? 'ws:'
 			: 'http:';
 		const host = req.getHeader('host');
-		const url = new URL(req.path, `${protocol}//${host}`).href;
+		// An origin-form path (starting with `/`) is appended to the origin
+		// as-is, so that `//other.host/` is not treated as a different host.
+		const { path } = req;
+		const url = path.startsWith('/')
+			? new URL(`${protocol}//${host}`).origin + path
+			: new URL(path, `${protocol}//${host}`).href;
 		const proxy = await this.getProxyForUrl(url, req);
 
 		if (!proxy) {
