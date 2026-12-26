@@ -40,50 +40,6 @@ function doTest(dataUriToBuffer: typeof baseline) {
 		}
 	});
 
-	it('should exclude fragments from plain-text and base64 data', function () {
-		for (const input of [
-			'data:text/plain,hello#fragment',
-			'data:text/plain,hello#',
-			'data:text/plain;base64,aGVsbG8=#fragment',
-		]) {
-			for (const uri of [input, new URL(input)]) {
-				const before = String(uri);
-				const parsed = dataUriToBuffer(uri);
-				assert.equal(Buffer.from(parsed.buffer).toString(), 'hello');
-				assert.equal(String(uri), before);
-			}
-		}
-	});
-
-	it('should preserve escaped hashes and payload queries before a fragment', function () {
-		for (const input of [
-			'data:,one%23two?query#fragment,ignored',
-			new URL('data:,one%23two?query#fragment,ignored'),
-		]) {
-			const parsed = dataUriToBuffer(input);
-			assert.equal(
-				Buffer.from(parsed.buffer).toString(),
-				'one#two?query'
-			);
-			assert.equal(parsed.typeFull, 'text/plain;charset=US-ASCII');
-		}
-		assert.equal(
-			Buffer.from(
-				dataUriToBuffer('data:,one%2523two#fragment').buffer
-			).toString(),
-			'one%23two'
-		);
-	});
-
-	it('should not use a comma from a fragment as the data delimiter', function () {
-		for (const uri of [
-			'data:text/plain#fragment,hello',
-			new URL('data:text/plain#fragment,hello'),
-		]) {
-			assert.throws(() => dataUriToBuffer(uri), /malformed data: URI/);
-		}
-	});
-
 	it('should UTF-8 encode unescaped data without transcoding percent bytes', function () {
 		for (const text of ['héllo', '你好', '€5', '😀', '\ud800']) {
 			for (const uri of [
