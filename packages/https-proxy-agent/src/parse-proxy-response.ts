@@ -1,5 +1,5 @@
 import createDebug from 'debug';
-import { IncomingHttpHeaders } from 'http';
+import { IncomingHttpHeaders, maxHeaderSize } from 'http';
 import { Readable } from 'stream';
 
 const debug = createDebug('https-proxy-agent:parse-proxy-response');
@@ -22,6 +22,9 @@ export function parseProxyResponse(
 		const buffers: Buffer[] = [];
 		let connect: ConnectResponse | undefined;
 		let bodyStart = 0;
+		// The last few bytes received, so that a "\r\n\r\n" split across
+		// chunks is still found without searching everything again.
+		let tail = Buffer.alloc(0);
 
 		function read() {
 			const b = socket.read();
@@ -77,23 +80,43 @@ export function parseProxyResponse(
 		}
 
 		function ondata(b: Buffer) {
+			const previousLength = buffersLength;
 			buffers.push(b);
 			buffersLength += b.length;
 
-			const buffered = Buffer.concat(buffers, buffersLength);
 			if (connect) {
-				onbody(connect, buffered);
+				onbody(connect);
 				return;
 			}
 
-			const endOfHeaders = buffered.indexOf('\r\n\r\n');
+			// Only search the new data, plus the end of the previous data in
+			// case the "\r\n\r\n" is split across chunks.
+			const searched = Buffer.concat([tail, b]);
+			const index = searched.indexOf('\r\n\r\n');
+			const endOfHeaders =
+				index === -1 ? -1 : previousLength - tail.length + index;
+			const maxHeadersLength = getMaxHeadersLength();
+
+			if (
+				endOfHeaders === -1
+					? buffersLength >= maxHeadersLength
+					: endOfHeaders + 4 > maxHeadersLength
+			) {
+				socket.destroy();
+				return reject(
+					new Error('Proxy CONNECT response headers too large')
+				);
+			}
 
 			if (endOfHeaders === -1) {
 				// keep buffering
 				debug('have not received end of HTTP headers yet...');
+				tail = searched.subarray(-3);
 				read();
 				return;
 			}
+
+			const buffered = Buffer.concat(buffers, buffersLength);
 
 			const headerParts = buffered
 				.slice(0, endOfHeaders)
@@ -139,10 +162,10 @@ export function parseProxyResponse(
 				headers,
 			};
 			bodyStart = endOfHeaders + 4;
-			onbody(connect, buffered);
+			onbody(connect);
 		}
 
-		function onbody(response: ConnectResponse, buffered: Buffer) {
+		function onbody(response: ConnectResponse) {
 			// A non-200 response is replayed to the HTTP client after the
 			// proxy socket is closed, so wait for its whole body first, or
 			// the client sees the response end early. A 200 response has no
@@ -150,14 +173,17 @@ export function parseProxyResponse(
 			const bodyLength = getExpectedBodyLength(response);
 			if (
 				response.statusCode !== 200 &&
-				buffered.length - bodyStart < bodyLength
+				buffersLength - bodyStart < bodyLength
 			) {
 				debug('have not received the whole proxy response body yet...');
 				read();
 				return;
 			}
 			cleanup();
-			resolve({ connect: response, buffered });
+			resolve({
+				connect: response,
+				buffered: Buffer.concat(buffers, buffersLength),
+			});
 		}
 
 		socket.on('error', onerror);
@@ -166,6 +192,15 @@ export function parseProxyResponse(
 
 		read();
 	});
+}
+
+// Largest CONNECT response headers to buffer before giving up, so that a
+// proxy can't make the agent buffer data forever. 64 KiB is four times
+// Node.js' default `maxHeaderSize` of 16 KiB, so no response that Node.js
+// itself would accept is rejected, and a larger `--max-http-header-size`
+// raises the limit too.
+function getMaxHeadersLength(): number {
+	return Math.max(maxHeaderSize, 64 * 1024);
 }
 
 // Largest response body to wait for before replaying what was received.

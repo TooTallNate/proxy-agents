@@ -3,12 +3,14 @@ import * as net from 'net';
 import * as tls from 'tls';
 import * as http from 'http';
 import * as https from 'https';
+import { Readable } from 'stream';
 import assert from 'assert';
 import { once } from 'events';
 import { listen } from 'async-listen';
 import { json, req } from 'agent-base';
 import { createProxy, ProxyServer } from 'proxy';
 import { HttpsProxyAgent } from '../src';
+import { parseProxyResponse } from '../src/parse-proxy-response';
 
 const sslOptions = {
 	key: fs.readFileSync(`${__dirname}/ssl-cert-snakeoil.key`),
@@ -712,6 +714,97 @@ describe('HttpsProxyAgent', () => {
 				agent.destroy();
 				proxy.close();
 			}
+		});
+	});
+
+	describe('CONNECT response size', () => {
+		it('should emit "error" on request if the proxy response headers are too large', async () => {
+			let proxySocket: net.Socket | undefined;
+			const bigProxy = net.createServer((socket) => {
+				proxySocket = socket;
+				socket.on('error', () => {});
+				socket.once('data', () => {
+					// Never ends the headers, and keeps the connection open.
+					socket.write(
+						`HTTP/1.1 200 OK\r\nX-Padding: ${'a'.repeat(
+							100 * 1024
+						)}\r\n`
+					);
+				});
+			});
+			const addr = await listen(bigProxy);
+			let err: Error | undefined;
+			try {
+				const agent = new HttpsProxyAgent(
+					addr.href.replace('tcp', 'http')
+				);
+				await req('http://example.com', { agent });
+			} catch (_err) {
+				err = _err as Error;
+			}
+			try {
+				assert(err);
+				expect(err.message).toEqual(
+					'Proxy CONNECT response headers too large'
+				);
+				// The agent closed the connection to the proxy.
+				assert(proxySocket);
+				const socket = proxySocket;
+				if (!socket.destroyed) {
+					// Not `once()`, which rejects on the ECONNRESET "error".
+					await new Promise((resolve) =>
+						socket.once('close', resolve)
+					);
+				}
+			} finally {
+				bigProxy.close();
+			}
+		});
+
+		// Pushes `data` one byte at a time, each in its own tick, like a proxy
+		// that sends one byte per TCP packet.
+		const oneByteAtATime = (data: Buffer) => {
+			let offset = 0;
+			return new Readable({
+				read() {
+					process.nextTick(() => {
+						if (offset < data.length) {
+							this.push(data.subarray(offset, ++offset));
+						} else {
+							this.push(null);
+						}
+					});
+				},
+			});
+		};
+
+		// Before, every chunk made the whole response so far get copied and
+		// searched again, so this took many seconds.
+		it('should parse large response headers received one byte at a time', async () => {
+			const padding = 'a'.repeat(60 * 1024);
+			const response = Buffer.from(
+				`HTTP/1.1 200 Connection established\r\nX-Padding: ${padding}\r\nX-Other: b\r\n\r\norigin`
+			);
+			const { connect, buffered } = await parseProxyResponse(
+				oneByteAtATime(response)
+			);
+			assert.equal(200, connect.statusCode);
+			assert.equal('Connection established', connect.statusText);
+			assert.equal(padding, connect.headers['x-padding']);
+			assert.equal('b', connect.headers['x-other']);
+			assert(buffered.equals(response.subarray(0, buffered.length)));
+		});
+
+		it('should parse a large non-200 response body received one byte at a time', async () => {
+			const body = 'a'.repeat(60 * 1024);
+			const response = Buffer.from(
+				`HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: ${body.length}\r\n\r\n${body}`
+			);
+			const { connect, buffered } = await parseProxyResponse(
+				oneByteAtATime(response)
+			);
+			assert.equal(407, connect.statusCode);
+			assert(buffered.equals(response));
 		});
 	});
 
