@@ -25,6 +25,9 @@
  *
  * timerange(0, 0, 0, 0, 0, 30)
  * true between midnight and 30 seconds past midnight.
+ *
+ * timerange(22, 0, 6, 0)
+ * true from 10pm to 6am, across midnight.
  * ```
  *
  * timeRange(hour)
@@ -108,7 +111,11 @@ function getCurrentSecond(gmt: boolean, currentDate: Date): number {
 	return gmt ? currentDate.getUTCSeconds() : currentDate.getSeconds();
 }
 
-// start <= value <= finish
+// start <= value <= finish, where a range that starts after it finishes
+// wraps around midnight
 function valueInRange(start: number, value: number, finish: number): boolean {
-	return start <= value && value <= finish;
+	if (start <= finish) {
+		return start <= value && value <= finish;
+	}
+	return value >= start || value <= finish;
 }
