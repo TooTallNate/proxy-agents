@@ -37,6 +37,28 @@ server.listen(3128, () => {
 ```
 
 
+#### Proxy authentication
+
+Set `server.authenticate` to a function that returns (or resolves to) whether
+a request is allowed, usually based on its `Proxy-Authorization` header.
+Rejected requests get a "407 Proxy Authentication Required" response, with
+`server.proxyAuthenticate` as the `Proxy-Authenticate` challenge (defaults to
+`Basic realm="proxy"`).
+
+```ts
+const server = createProxy(http.createServer());
+server.authenticate = (req) =>
+  req.headers['proxy-authorization'] === 'Basic Zm9vOmJhcg=='; // foo:bar
+```
+
+For Kerberos (`Negotiate`) authentication, set `server.proxyAuthenticate` to
+`'Negotiate'` and verify the token in `server.authenticate()` with a GSSAPI
+library, such as the [`kerberos`](https://www.npmjs.com/package/kerberos)
+package. The `proxy` module does not verify Negotiate tokens itself. The old
+`server.authenticate = 'negotiate'` setting is deprecated and rejects every
+request.
+
+
 CLI Tool Examples
 -----------------
 

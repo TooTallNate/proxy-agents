@@ -20,7 +20,13 @@ describe('HttpsProxyAgent Negotiate / onProxyAuth', () => {
 	beforeAll(async () => {
 		// setup negotiate proxy
 		negotiateProxy = createProxy();
-		negotiateProxy.authenticate = 'negotiate';
+		negotiateProxy.proxyAuthenticate = 'Negotiate';
+		// A stand-in for real token verification: accept any well-formed
+		// Negotiate token
+		negotiateProxy.authenticate = (req) =>
+			/^Negotiate [A-Za-z0-9+/]+=*$/.test(
+				req.headers['proxy-authorization'] ?? ''
+			);
 		negotiateProxyUrl = await listen(negotiateProxy);
 	});
 
