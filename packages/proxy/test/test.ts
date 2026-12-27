@@ -331,6 +331,78 @@ describe('proxy', () => {
 			socket.destroy();
 		});
 
+		describe('Negotiate', () => {
+			afterEach(() => {
+				delete proxy.authenticate;
+				delete proxy.proxyAuthenticate;
+			});
+
+			it.each([
+				['GET http://foo.com/ HTTP/1.1\r\nHost: foo.com'],
+				['CONNECT 127.0.0.1:80 HTTP/1.1'],
+			])(
+				'should not accept an unverified Negotiate token with `authenticate = "negotiate"` (%s)',
+				async (requestLine) => {
+					proxy.authenticate = 'negotiate';
+
+					const socket = net.connect({ port: +proxyUrl.port });
+					await once(socket, 'connect');
+					socket.write(
+						`${requestLine}\r\nProxy-Authorization: Negotiate x\r\n\r\n`
+					);
+					socket.setEncoding('utf8');
+					const [data] = await once(socket, 'data');
+					socket.destroy();
+					assert.equal(
+						data.split('\r\n')[0],
+						'HTTP/1.1 407 Proxy Authentication Required'
+					);
+					assert.match(
+						data,
+						/\r\nProxy-Authenticate: Negotiate\r\n/i
+					);
+				}
+			);
+
+			it('should send the `proxyAuthenticate` challenge with a 407 response', async () => {
+				let authHeader: string | undefined;
+				proxy.proxyAuthenticate = 'Negotiate';
+				proxy.authenticate = (req) => {
+					authHeader = req.headers['proxy-authorization'];
+					return false;
+				};
+
+				const socket = net.connect({ port: +proxyUrl.port });
+				await once(socket, 'connect');
+				socket.write(
+					'CONNECT 127.0.0.1:80 HTTP/1.1\r\nProxy-Authorization: Negotiate dG9rZW4=\r\n\r\n'
+				);
+				socket.setEncoding('utf8');
+				const [data] = await once(socket, 'data');
+				socket.destroy();
+				assert.equal(authHeader, 'Negotiate dG9rZW4=');
+				assert(0 == data.indexOf('HTTP/1.1 407'));
+				assert.match(data, /\r\nProxy-Authenticate: Negotiate\r\n/i);
+			});
+
+			it('should default to a Basic challenge', async () => {
+				proxy.authenticate = () => false;
+
+				const socket = net.connect({ port: +proxyUrl.port });
+				await once(socket, 'connect');
+				socket.write(
+					'GET http://foo.com/ HTTP/1.1\r\nHost: foo.com\r\n\r\n'
+				);
+				socket.setEncoding('utf8');
+				const [data] = await once(socket, 'data');
+				socket.destroy();
+				assert.match(
+					data,
+					/\r\nProxy-Authenticate: Basic realm="proxy"\r\n/i
+				);
+			});
+		});
+
 		it("should close the socket after a CONNECT request's 407 response status code", async () => {
 			// reject everything
 			proxy.authenticate = () => false;

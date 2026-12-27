@@ -17,11 +17,28 @@ const debug = {
 const hostname = os.hostname();
 
 export interface ProxyServer extends http.Server {
+	/**
+	 * Function that decides whether a request is authorized, usually by
+	 * checking its `Proxy-Authorization` header. When it returns `false`, the
+	 * client gets a "407 Proxy Authentication Required" response with the
+	 * `proxyAuthenticate` challenge.
+	 *
+	 * @deprecated The `'negotiate'` value can't verify a Negotiate token, so it
+	 * now rejects every request. Set `proxyAuthenticate` to `'Negotiate'` and
+	 * verify the token in an `authenticate()` function instead.
+	 */
 	authenticate?:
 		| ((req: http.IncomingMessage) => boolean | Promise<boolean>)
 		| 'negotiate';
+	/**
+	 * The `Proxy-Authenticate` header value sent with a 407 response, for
+	 * example `'Negotiate'`. Defaults to `'Basic realm="proxy"'`.
+	 */
+	proxyAuthenticate?: string;
 	localAddress?: string;
 }
+
+let warnedNegotiate = false;
 
 /**
  * Sets up an `http.Server` or `https.Server` instance with the necessary
@@ -523,17 +540,21 @@ async function onconnect(
  */
 async function authenticate(server: ProxyServer, req: http.IncomingMessage) {
 	if (server.authenticate === 'negotiate') {
+		// This used to accept any "Negotiate" header without verifying the
+		// token, which let anyone use the proxy. There's nothing here that can
+		// verify a token, so reject the request.
 		debug.request(
-			'authenticating request (negotiate) "%s %s"',
+			'rejecting request (negotiate) "%s %s"',
 			req.method,
 			req.url
 		);
-		const authHeader = req.headers['proxy-authorization'];
-		if (
-			typeof authHeader === 'string' &&
-			authHeader.startsWith('Negotiate ')
-		) {
-			return true;
+		if (!warnedNegotiate) {
+			warnedNegotiate = true;
+			process.emitWarning(
+				'`server.authenticate = "negotiate"` can\'t verify Negotiate tokens, so every request is rejected. ' +
+					'Set `server.proxyAuthenticate = "Negotiate"` and verify the token in a `server.authenticate()` function instead.',
+				{ type: 'DeprecationWarning', code: 'PROXY_NEGOTIATE' }
+			);
 		}
 		return false;
 	}
@@ -559,22 +580,14 @@ function requestAuthorization(
 		req.url
 	);
 
-	if (server?.authenticate === 'negotiate') {
-		const headers = {
-			'Proxy-Authenticate': 'Negotiate',
-		};
-		res.writeHead(407, headers);
-		res.end('Proxy authentication required');
-		return;
+	let challenge = server?.proxyAuthenticate;
+	if (!challenge) {
+		challenge =
+			server?.authenticate === 'negotiate'
+				? 'Negotiate'
+				: 'Basic realm="proxy"';
 	}
 
-	// request Basic proxy authorization
-	// TODO: make "realm" and "type" (Basic) be configurable...
-	const realm = 'proxy';
-
-	const headers = {
-		'Proxy-Authenticate': 'Basic realm="' + realm + '"',
-	};
-	res.writeHead(407, headers);
+	res.writeHead(407, { 'Proxy-Authenticate': challenge });
 	res.end('Proxy authorization required');
 }
