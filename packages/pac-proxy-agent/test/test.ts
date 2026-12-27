@@ -155,6 +155,26 @@ describe('PacProxyAgent', () => {
 			const proxy = await resolver('https://example.com/test');
 			assert.equal(proxy, 'PROXY http-proxy.example.org:443;');
 		});
+
+		it('should keep working after a PAC file reload fails to compile', async () => {
+			const valid = 'function FindProxyForURL() { return "DIRECT"; }';
+			let body = valid;
+			httpServer.on('request', (_req, res) => res.end(body));
+			const agent = new PacProxyAgent(
+				`pac+${new URL('/proxy.pac', httpServerUrl)}`
+			);
+
+			let resolver = await agent.getResolver();
+			assert.equal(await resolver('http://example.com/'), 'DIRECT');
+
+			// e.g. a captive portal answering with a login page
+			body = '<html><body>Please log in</body></html>';
+			await assert.rejects(agent.getResolver());
+
+			body = valid;
+			resolver = await agent.getResolver();
+			assert.equal(await resolver('http://example.com/'), 'DIRECT');
+		});
 	});
 
 	describe('evaluation timeout', () => {
