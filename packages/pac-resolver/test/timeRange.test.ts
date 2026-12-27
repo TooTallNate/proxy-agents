@@ -45,6 +45,12 @@ describe('hooks', () => {
 			{ inputs: [0, 0, 0, 0, 30, 0], expected: false },
 			{ inputs: [0, 0, 0, 0, 30, 0, 'GMT'], expected: false },
 			{ inputs: [0, 0, 0, 20, 0, 0, 'GMT'], expected: true },
+			// ranges that cross midnight
+			{ inputs: [22, 0, 6, 0], expected: true },
+			{ inputs: [22, 0, 1, 0], expected: false },
+			{ inputs: [22, 0, 0, 6, 0, 0], expected: true },
+			{ inputs: [19, 30, 6, 0, 'GMT'], expected: true },
+			{ inputs: [20, 0, 0, 6, 0, 0, 'GMT'], expected: false },
 		])(
 			'should return `$expected` for `$inputs`',
 			({ expected, inputs }) => {
