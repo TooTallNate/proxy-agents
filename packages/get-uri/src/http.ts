@@ -108,8 +108,7 @@ export const http: GetUriProtocol<HttpOptions> = async (url, opts = {}) => {
 	// check for a 3xx "redirect" status code
 	const location = res.headers.location;
 	if (type === 3 && location) {
-		if (!opts.redirects) opts.redirects = [];
-		const redirects = opts.redirects;
+		const redirects = opts.redirects ?? [];
 
 		if (redirects.length < maxRedirects) {
 			debug('got a "redirect" status code with Location: %o', location);
@@ -126,17 +125,21 @@ export const http: GetUriProtocol<HttpOptions> = async (url, opts = {}) => {
 			const left = maxRedirects - redirects.length;
 			debug('%o more redirects allowed after this one', left);
 
+			// copy, so that the caller's `opts` object can be used again
+			const nextOpts: HttpOptions = { ...opts, redirects };
+
 			// check if redirecting to a different protocol
 			if (newUri.protocol !== url.protocol) {
-				opts.http = newUri.protocol === 'https:' ? https : undefined;
+				nextOpts.http =
+					newUri.protocol === 'https:' ? https : undefined;
 			}
 
 			// don't send credentials to a different origin
 			return http(
 				newUri,
 				newUri.origin === url.origin
-					? opts
-					: stripCredentials(opts, newUri)
+					? nextOpts
+					: stripCredentials(nextOpts, newUri)
 			);
 		}
 	}
