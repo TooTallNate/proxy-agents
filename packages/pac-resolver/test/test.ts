@@ -42,6 +42,15 @@ describe('FindProxyForURL', () => {
 		expect(res).toEqual({ foo: 'bar' });
 	});
 
+	it('should pass an IPv6 address as `host` without brackets', async () => {
+		const FindProxyForURL = createPacResolver(
+			qjs,
+			'function FindProxyForURL (url, host) { return host; }'
+		);
+		const res = await FindProxyForURL('http://[2001:db8::1]:8080/');
+		expect(res).toEqual('2001:db8::1');
+	});
+
 	it('should not modify the passed-in options object', async () => {
 		function foo() {
 			// empty
