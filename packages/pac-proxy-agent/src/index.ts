@@ -113,6 +113,30 @@ const setServernameFromNonIpHost = <
 	return options;
 };
 
+function isValidProxyTarget(target: string): boolean {
+	const match = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):([0-9]{1,5})$/i.exec(target);
+	if (!match || Number(match[2]) < 1 || Number(match[2]) > 65535) {
+		return false;
+	}
+	const host = match[1];
+	if (host.startsWith('[')) {
+		return net.isIPv6(host.slice(1, -1));
+	}
+	// Avoid URL parsing numeric hostnames as abbreviated or non-decimal IPv4.
+	const name = host.replace(/\.$/, '');
+	if (/(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/i.test(name)) {
+		return net.isIPv4(host);
+	}
+	return (
+		name.length <= 253 &&
+		name
+			.split('.')
+			.every((label) =>
+				/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)
+			)
+	);
+}
+
 type Protocols = keyof typeof gProtocols;
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -130,6 +154,12 @@ export type PacProxyAgentOptions<T> = http.AgentOptions &
 	HttpsProxyAgentOptions<''> &
 	SocksProxyAgentOptions & {
 		fallbackToDirect?: boolean;
+		/** Options used only when downloading the PAC file. */
+		pacFetchOptions?: GetUriOptions<`${Protocol<T>}:`>;
+		/** Proxy headers must be explicitly configured here. */
+		proxyConnectOptions?: HttpProxyAgentOptions<''> &
+			HttpsProxyAgentOptions<''> &
+			SocksProxyAgentOptions;
 	};
 
 /**
@@ -261,7 +291,13 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 	private async loadPacFile(): Promise<string> {
 		debug('Loading PAC file: %o', this.uri);
 
-		const rs = await getUri(this.uri, { ...this.opts, cache: this.cache });
+		const { pacFetchOptions, ...fetchOptions } = this.opts;
+		delete fetchOptions.proxyConnectOptions;
+		const rs = await getUri(this.uri, {
+			...fetchOptions,
+			...pacFetchOptions,
+			cache: this.cache,
+		});
 		debug('Got `Readable` instance for URI');
 		this.cache = rs;
 
@@ -322,10 +358,24 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 			proxies.push('DIRECT');
 		}
 
+		const { proxyConnectOptions, ...shared } = this.opts;
+		delete shared.pacFetchOptions;
+		delete shared.headers;
+		if ('auth' in shared) delete shared.auth;
+		const proxyOptions = { ...shared, ...proxyConnectOptions };
+
 		for (const proxy of proxies) {
 			let agent: Agent | null = null;
 			let socket: net.Socket | null = null;
-			const [type, target] = proxy.split(/\s+/);
+			const [type] = proxy.split(/\s+/, 1);
+			const target = proxy.slice(type.length).trimStart();
+			if (type !== 'DIRECT' && !isValidProxyTarget(target)) {
+				req.emit('proxy', {
+					proxy,
+					error: new Error('Invalid PAC proxy target'),
+				});
+				continue;
+			}
 			debug(
 				'Attempting to use proxy: %o',
 				sanitizeProxyResultCredentials(proxy)
@@ -341,11 +391,14 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 			} else if (type === 'SOCKS' || type === 'SOCKS5') {
 				// Use a SOCKSv5h proxy
 				const { SocksProxyAgent } = await import('socks-proxy-agent');
-				agent = new SocksProxyAgent(`socks://${target}`, this.opts);
+				agent = new SocksProxyAgent(`socks://${target}`, proxyOptions);
 			} else if (type === 'SOCKS4') {
 				// Use a SOCKSv4a proxy
 				const { SocksProxyAgent } = await import('socks-proxy-agent');
-				agent = new SocksProxyAgent(`socks4a://${target}`, this.opts);
+				agent = new SocksProxyAgent(
+					`socks4a://${target}`,
+					proxyOptions
+				);
 			} else if (
 				type === 'PROXY' ||
 				type === 'HTTP' ||
@@ -360,10 +413,10 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 					const { HttpsProxyAgent } = await import(
 						'https-proxy-agent'
 					);
-					agent = new HttpsProxyAgent(proxyURL, this.opts);
+					agent = new HttpsProxyAgent(proxyURL, proxyOptions);
 				} else {
 					const { HttpProxyAgent } = await import('http-proxy-agent');
-					agent = new HttpProxyAgent(proxyURL, this.opts);
+					agent = new HttpProxyAgent(proxyURL, proxyOptions);
 				}
 			}
 

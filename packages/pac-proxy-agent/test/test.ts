@@ -244,57 +244,78 @@ describe('PacProxyAgent', () => {
 		});
 	});
 
-	describe('credentials in PAC results', () => {
-		it('should construct a proxy URL with embedded credentials for PROXY type', () => {
-			// When a PAC file returns "PROXY user:pass@host:port", the proxy URL
-			// should be "http://user:pass@host:port" which passes credentials
-			// through to the underlying HttpProxyAgent / HttpsProxyAgent.
-			const result = 'PROXY user:pass@proxy.example.com:8080';
-			const [type, target] = result.split(/\s+/);
-			const proxyURL = `${
-				type === 'HTTPS' ? 'https' : 'http'
-			}://${target}`;
-			const parsed = new URL(proxyURL);
-			assert.equal(parsed.username, 'user');
-			assert.equal(parsed.password, 'pass');
-			assert.equal(parsed.hostname, 'proxy.example.com');
-			assert.equal(parsed.port, '8080');
+	describe('PAC proxy targets', () => {
+		it.each([
+			'PROXY user:pass@localhost:8080',
+			'HTTPS user:pass@localhost:8443',
+			'HTTP localhost:8080/path',
+			'SOCKS localhost:1080?query',
+			'SOCKS4 localhost:1080#fragment',
+			'SOCKS5 localhost:1080 extra',
+			'PROXY localhost:0',
+			'PROXY localhost:65536',
+			'PROXY localhost:abc',
+			'PROXY [:::1]:80',
+			'PROXY 999.0.0.1:80',
+		])('rejects %s before connecting', async (directive) => {
+			const code = `function FindProxyForURL() { return "${directive}"; }`;
+			const agent = new PacProxyAgent(
+				`data:,${encodeURIComponent(code)}`
+			);
+			const request = req(httpServerUrl, { agent });
+			const onProxy = vi.fn();
+			request.on('proxy', onProxy);
+			await assert.rejects(async () => {
+				await request;
+			}, /Failed to establish/);
+			assert.equal(
+				onProxy.mock.calls[0][0].error.message,
+				'Invalid PAC proxy target'
+			);
 		});
 
-		it('should construct a proxy URL with embedded credentials for HTTPS type', () => {
-			const result = 'HTTPS user:pass@proxy.example.com:8443';
-			const [type, target] = result.split(/\s+/);
-			const proxyURL = `${
-				type === 'HTTPS' ? 'https' : 'http'
-			}://${target}`;
-			const parsed = new URL(proxyURL);
-			assert.equal(parsed.username, 'user');
-			assert.equal(parsed.password, 'pass');
-			assert.equal(parsed.hostname, 'proxy.example.com');
-			assert.equal(parsed.port, '8443');
-			assert.equal(parsed.protocol, 'https:');
-		});
-
-		it('should construct a proxy URL with URL-encoded credentials', () => {
-			const result = 'PROXY user%40domain:p%40ss@proxy.example.com:8080';
-			const [, target] = result.split(/\s+/);
-			const proxyURL = `http://${target}`;
-			const parsed = new URL(proxyURL);
-			assert.equal(parsed.username, 'user%40domain');
-			assert.equal(parsed.password, 'p%40ss');
-			assert.equal(parsed.hostname, 'proxy.example.com');
-		});
-
-		it('should construct a SOCKS proxy URL with embedded credentials', () => {
-			const result = 'SOCKS user:pass@proxy.example.com:1080';
-			const [, target] = result.split(/\s+/);
-			const proxyURL = `socks://${target}`;
-			const parsed = new URL(proxyURL);
-			assert.equal(parsed.username, 'user');
-			assert.equal(parsed.password, 'pass');
-			assert.equal(parsed.hostname, 'proxy.example.com');
-			assert.equal(parsed.port, '1080');
-		});
+		it.each(['pacFetchOptions', 'top-level'])(
+			'isolates %s headers from the proxy',
+			async (source) => {
+				let pacHeaders: http.IncomingHttpHeaders | undefined;
+				const pac = http.createServer((request, response) => {
+					pacHeaders = request.headers;
+					response.end(
+						`function FindProxyForURL() { return "PROXY ${httpServerUrl.host}"; }`
+					);
+				});
+				const uri = await listen(pac);
+				try {
+					httpServer.once('request', (request, response) => {
+						response.end(JSON.stringify(request.headers));
+					});
+					const headers = { Authorization: 'Bearer pac-only' };
+					const agent = new PacProxyAgent(uri.href, {
+						...(source === 'pacFetchOptions'
+							? { pacFetchOptions: { headers } }
+							: { headers }),
+						proxyConnectOptions:
+							source === 'top-level'
+								? undefined
+								: {
+										headers: { 'X-Proxy': 'proxy-only' },
+								  },
+					});
+					const received = await json(
+						await req('http://example.test/', { agent })
+					);
+					assert.equal(pacHeaders?.authorization, 'Bearer pac-only');
+					assert.equal(pacHeaders?.['x-proxy'], undefined);
+					assert.equal(received.authorization, undefined);
+					assert.equal(
+						received['x-proxy'],
+						source === 'top-level' ? undefined : 'proxy-only'
+					);
+				} finally {
+					pac.close();
+				}
+			}
+		);
 	});
 
 	describe('"http" module', () => {
