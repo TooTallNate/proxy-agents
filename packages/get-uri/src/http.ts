@@ -37,19 +37,15 @@ export interface HttpOptions extends https.RequestOptions {
 export const http: GetUriProtocol<HttpOptions> = async (url, opts = {}) => {
 	debug('GET %o', url.href);
 
-	const cache = getCache(url, opts.cache);
+	// a cached redirect says nothing about its destination, so it's requested
+	// again, without validators. Each hop is checked against its own entry
+	const cached = getCache(url, opts.cache);
+	const isRedirect = Math.floor((cached?.statusCode ?? 0) / 100) === 3;
+	const cache = isRedirect ? null : cached;
 
 	// first check the previous Expires and/or Cache-Control headers
 	// of a previous response if a `cache` was provided
 	if (cache && isFresh(cache) && typeof cache.statusCode === 'number') {
-		// check for a 3xx "redirect" status code on the previous cache
-		const type = (cache.statusCode / 100) | 0;
-		if (type === 3 && cache.headers.location) {
-			debug('cached redirect');
-			throw new Error('TODO: implement cached redirects!');
-		}
-		// otherwise we assume that it's the destination endpoint,
-		// since there's nowhere else to redirect to
 		throw new NotModifiedError();
 	}
 
