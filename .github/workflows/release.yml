@@ -55,5 +55,9 @@ jobs:
           publish: pnpm ci:publish
           title: Version Packages (maint/https-proxy-agent-7)
           commit: Version Packages (maint/https-proxy-agent-7)
+          # `scripts/publish-maintenance.mjs` creates the git tags and GitHub
+          # releases, so they are not marked as the "latest" release
+          createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

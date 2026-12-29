@@ -4,6 +4,10 @@
 // which belongs to the releases from `main`. So each package version that is
 // not on npm yet is published with a `maintenance-<major>` dist-tag instead
 // (e.g. `maintenance-7` for https-proxy-agent 7.x).
+//
+// For the same reason, the `<name>@<version>` git tag and GitHub release are
+// created here with `--latest=false`, instead of by changesets/action, which
+// would mark each release as the repository's "latest" release.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +30,8 @@ for (const dir of readdirSync(packagesDir)) {
 	const id = `${pkg.name}@${pkg.version}`;
 	if (isPublished(id)) {
 		console.log(`${id} is already published`);
+		// In case an earlier run failed after publishing
+		createRelease(id, cwd, pkg.version);
 		continue;
 	}
 
@@ -50,9 +56,52 @@ for (const dir of readdirSync(packagesDir)) {
 		],
 		{ stdio: 'inherit' }
 	);
+	createRelease(id, cwd, pkg.version);
 	// Same format as `changeset publish`, which changesets/action looks for
-	// to create the GitHub releases
+	// to set its `published` outputs
 	console.log(`New tag: ${id}`);
+}
+
+// Creates the git tag and the GitHub release for `id`, unless they exist
+function createRelease(id, cwd, version) {
+	if (
+		!run('git', ['ls-remote', '--tags', 'origin', `refs/tags/${id}`]).trim()
+	) {
+		run('git', ['tag', '-a', id, '-m', id], { stdio: 'inherit' });
+		run('git', ['push', 'origin', `refs/tags/${id}`], { stdio: 'inherit' });
+	}
+	try {
+		run('gh', ['release', 'view', id], { stdio: 'ignore' });
+		return;
+	} catch {
+		// No release yet
+	}
+	run(
+		'gh',
+		[
+			'release',
+			'create',
+			id,
+			'--verify-tag',
+			'--latest=false',
+			'--title',
+			id,
+			'--notes',
+			releaseNotes(cwd, version),
+		],
+		{ stdio: 'inherit' }
+	);
+}
+
+// The CHANGELOG.md section for `version`, as written by `changeset version`
+function releaseNotes(cwd, version) {
+	const changelog = readFileSync(join(cwd, 'CHANGELOG.md'), 'utf8');
+	const heading = `\n## ${version}\n`;
+	const start = changelog.indexOf(heading);
+	if (start === -1) return '';
+	const body = changelog.slice(start + heading.length);
+	const end = body.indexOf('\n## ');
+	return (end === -1 ? body : body.slice(0, end)).trim();
 }
 
 function isPublished(id) {
