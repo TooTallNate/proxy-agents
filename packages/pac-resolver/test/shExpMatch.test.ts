@@ -42,6 +42,12 @@ describe('shExpMatch(str, shexp)', () => {
 		{ str: 'a.com', shexp: '?.com', expected: true },
 		{ str: 'b.com', shexp: '?.com', expected: true },
 		{ str: 'ab.com', shexp: '?.com', expected: false },
+		{ str: 'http://a.com/c++/x', shexp: '*/c++/*', expected: true },
+		{ str: 'a+b.com', shexp: 'a+b.com', expected: true },
+		{ str: 'aab.com', shexp: 'a+b.com', expected: false },
+		{ str: 'http://a.com/$x', shexp: '*/$x', expected: true },
+		{ str: 'http://a.com/{1}', shexp: '*/{1}', expected: true },
+		{ str: 'http://a.com/x^y', shexp: '*/x^y', expected: true },
 	])(
 		'should return `$expected` for "$str", "$shexp"',
 		({ str, shexp, expected }) => {

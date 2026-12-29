@@ -33,7 +33,8 @@ export default function shExpMatch(str: string, shexp: string): boolean {
 
 function toRegExp(str: string): RegExp {
 	str = String(str)
-		.replace(/\./g, '\\.')
+		// these are literal characters in a shell expression
+		.replace(/[.+^${}]/g, '\\$&')
 		.replace(/\?/g, '.')
 		.replace(/\*/g, '.*');
 	return new RegExp(`^${str}$`);
