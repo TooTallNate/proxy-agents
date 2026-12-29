@@ -3,6 +3,7 @@
  */
 
 let fs = require('fs');
+let net = require('net');
 let url = require('url');
 let http = require('http');
 let https = require('https');
@@ -404,6 +405,95 @@ describe('HttpsProxyAgent', function() {
 					assert.equal('localhost', data.host);
 					done();
 				});
+			});
+		});
+	});
+
+	describe('non-200 CONNECT response for an "https" target', function() {
+		let body = 'from proxy';
+		let tail =
+			'Content-Type: text/plain\r\nContent-Length: ' +
+			body.length +
+			'\r\n\r\n' +
+			body;
+
+		// Sends `reply` as the CONNECT response, and records whether a TLS
+		// ClientHello arrives afterwards.
+		function requestThroughProxy(reply, done) {
+			let gotClientHello = false;
+			let fakeProxy = net.createServer(function(socket) {
+				socket.on('error', function() {});
+				socket.once('data', function() {
+					socket.write(reply);
+					socket.on('data', function(d) {
+						if (d[0] === 0x16) gotClientHello = true;
+					});
+				});
+			});
+			fakeProxy.listen(0, '127.0.0.1', function() {
+				let agent = new HttpsProxyAgent(
+					'http://127.0.0.1:' + fakeProxy.address().port
+				);
+				let finished = false;
+				function finish(result) {
+					if (finished) return;
+					finished = true;
+					fakeProxy.close();
+					result.gotClientHello = gotClientHello;
+					done(result);
+				}
+				let req = https.get(
+					{ host: 'example.test', path: '/', agent },
+					function(res) {
+						let data = '';
+						res.setEncoding('utf8');
+						res.on('data', function(b) {
+							data += b;
+						});
+						res.on('end', function() {
+							finish({ res, body: data });
+						});
+					}
+				);
+				req.on('error', function(err) {
+					finish({ err });
+				});
+			});
+		}
+
+		[
+			['a 2xx response', 'HTTP/1.1 201 Created\r\n' + tail],
+			[
+				'a redirect',
+				'HTTP/1.1 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\n\r\n'
+			],
+			[
+				'a 1xx response followed by a 200 response',
+				'HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n' + tail
+			]
+		].forEach(function([name, reply]) {
+			it('should emit "error" on request instead of passing on ' + name, function(done) {
+				requestThroughProxy(reply, function(result) {
+					assert(result.err, 'expected an "error" event');
+					assert(
+						/Unexpected proxy CONNECT response status/.test(
+							result.err.message
+						)
+					);
+					assert.equal(result.gotClientHello, false);
+					done();
+				});
+			});
+		});
+
+		it('should still pass on an error response', function(done) {
+			requestThroughProxy('HTTP/1.1 502 Bad Gateway\r\n' + tail, function(
+				result
+			) {
+				assert(result.res, 'expected a response');
+				assert.equal(result.res.statusCode, 502);
+				assert.equal(result.body, body);
+				done();
 			});
 		});
 	});
