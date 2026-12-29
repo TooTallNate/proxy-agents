@@ -1,5 +1,12 @@
 # pac-proxy-agent
 
+## 9.1.4
+
+### Patch Changes
+
+- Updated dependencies [6cf1dc8]
+  - https-proxy-agent@9.1.2
+
 ## 9.1.3
 
 ### Patch Changes

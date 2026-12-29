@@ -1,5 +1,13 @@
 # proxy-agent
 
+## 8.0.6
+
+### Patch Changes
+
+- Updated dependencies [6cf1dc8]
+  - https-proxy-agent@9.1.2
+  - pac-proxy-agent@9.1.4
+
 ## 8.0.5
 
 ### Patch Changes
