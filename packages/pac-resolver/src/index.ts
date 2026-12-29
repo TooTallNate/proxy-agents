@@ -60,7 +60,9 @@ export function createPacResolver(
 		_host?: string
 	): Promise<string> {
 		const urlObj = typeof url === 'string' ? new URL(url) : url;
-		const host = _host || urlObj.hostname;
+		// `URL#hostname` keeps the brackets around an IPv6 address, but PAC
+		// files expect the bare address, which is what browsers pass as `host`
+		const host = _host || urlObj.hostname.replace(/^\[|\]$/g, '');
 
 		if (!host) {
 			throw new TypeError('Could not determine `host`');
