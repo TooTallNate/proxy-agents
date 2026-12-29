@@ -1,5 +1,15 @@
 # proxy-agent
 
+## 8.0.5
+
+### Patch Changes
+
+- Updated dependencies [dc904b3]
+  - pac-proxy-agent@9.1.3
+  - http-proxy-agent@9.1.1
+  - https-proxy-agent@9.1.1
+  - socks-proxy-agent@10.1.1
+
 ## 8.0.4
 
 ### Patch Changes

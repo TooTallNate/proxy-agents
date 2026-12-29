@@ -1,5 +1,13 @@
 # pac-resolver
 
+## 9.0.4
+
+### Patch Changes
+
+- 1652e8c: Pass an IPv6 address to `FindProxyForURL()` as `host` without the surrounding brackets, so that checks such as `host == "::1"` match
+- 4c1e829: Fix `timeRange()` always returning `false` for a range that crosses midnight, such as `timeRange(22, 0, 6, 0)`
+- 9b41f02: Implement the `dateRange()` PAC function, which always returned `false`
+
 ## 9.0.3
 
 ### Patch Changes
