@@ -1,0 +1,69 @@
+// Publishes the packages of a maintenance branch to npm.
+//
+// Releases from a maintenance branch must not move the "latest" dist-tag,
+// which belongs to the releases from `main`. So each package version that is
+// not on npm yet is published with a `maintenance-<major>` dist-tag instead
+// (e.g. `maintenance-7` for https-proxy-agent 7.x).
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const packagesDir = new URL('../packages/', import.meta.url).pathname;
+const run = (cmd, args, opts) =>
+	execFileSync(cmd, args, { encoding: 'utf8', ...opts });
+
+for (const dir of readdirSync(packagesDir)) {
+	const cwd = join(packagesDir, dir);
+	let pkg;
+	try {
+		pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+	} catch {
+		continue;
+	}
+	if (pkg.private) continue;
+
+	const id = `${pkg.name}@${pkg.version}`;
+	if (isPublished(id)) {
+		console.log(`${id} is already published`);
+		continue;
+	}
+
+	const tag = `maintenance-${pkg.version.split('.')[0]}`;
+	// `pnpm pack` replaces `workspace:` versions with real ones
+	const dest = mkdtempSync(join(tmpdir(), 'pack-'));
+	run('pnpm', ['pack', '--pack-destination', dest], {
+		cwd,
+		stdio: 'inherit',
+	});
+	const [tarball] = readdirSync(dest).filter((f) => f.endsWith('.tgz'));
+	run(
+		'npm',
+		[
+			'publish',
+			join(dest, tarball),
+			'--provenance',
+			'--access',
+			'public',
+			'--tag',
+			tag,
+		],
+		{ stdio: 'inherit' }
+	);
+	// Same format as `changeset publish`, which changesets/action looks for
+	// to create the GitHub releases
+	console.log(`New tag: ${id}`);
+}
+
+function isPublished(id) {
+	try {
+		return Boolean(
+			run('npm', ['view', id, 'version', '--json'], {
+				stdio: ['ignore', 'pipe', 'pipe'],
+			}).trim()
+		);
+	} catch (err) {
+		if (/\bE404\b/.test(`${err.stdout}${err.stderr}`)) return false;
+		throw err;
+	}
+}

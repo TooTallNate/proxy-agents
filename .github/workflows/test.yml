@@ -3,7 +3,7 @@ name: Node CI
 on:
   push:
     branches:
-      - main
+      - maint/https-proxy-agent-7
     tags:
       - '!*'
   pull_request:
