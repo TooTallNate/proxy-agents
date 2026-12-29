@@ -223,6 +223,18 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 			return this._connectWithAuth(req, opts, authResponse.headers);
 		}
 
+		// Only an error response can be passed on to the HTTP client below.
+		// For an `https:` target, the client expects a response from the
+		// target server over TLS, so replaying anything else (a redirect, a
+		// 2xx, or a 1xx followed by another response) would let the proxy
+		// answer in place of the server, without a certificate check.
+		if (opts.secureEndpoint && !isErrorStatus(connect.statusCode)) {
+			socket.destroy();
+			throw new Error(
+				`Unexpected proxy CONNECT response status: ${connect.statusCode}`
+			);
+		}
+
 		// Some other status code that's not 200... need to re-play the HTTP
 		// header "data" events onto the socket once the HTTP machinery is
 		// attached so that the node core `http` can parse and handle the
@@ -339,6 +351,10 @@ export class HttpsProxyAgent<Uri extends string> extends Agent {
 			`Proxy authentication failed with status ${connect.statusCode} after retry`
 		);
 	}
+}
+
+function isErrorStatus(statusCode: number): boolean {
+	return statusCode >= 400 && statusCode <= 599;
 }
 
 // Bytes that arrived in the same read as the CONNECT response headers were
