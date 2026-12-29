@@ -58,6 +58,39 @@ describe('get-uri', () => {
 			expect(buf.toString()).toEqual(actual);
 		});
 
+		it('should not modify the options object when redirected', async () => {
+			httpsServer.once('request', (_req, res) => res.end('secure'));
+			httpServer.once('request', (_req, res) => {
+				res.statusCode = 301;
+				res.setHeader(
+					'location',
+					`https://127.0.0.1:${httpsPort}/secure`
+				);
+				res.end('Moved');
+			});
+
+			const opts = {
+				headers: { connection: 'close' },
+				rejectUnauthorized: false,
+			};
+			const first = await getUri(
+				`http://127.0.0.1:${httpPort}/first`,
+				opts
+			);
+			expect((await toBuffer(first)).toString()).toEqual('secure');
+
+			httpServer.once('request', (_req, res) => res.end('plain'));
+			const second = await getUri(
+				`http://127.0.0.1:${httpPort}/second`,
+				opts
+			);
+			expect((await toBuffer(second)).toString()).toEqual('plain');
+			expect(opts).toEqual({
+				headers: { connection: 'close' },
+				rejectUnauthorized: false,
+			});
+		});
+
 		it('should handle https -> http redirect', async () => {
 			const dest = `http://127.0.0.1:${httpPort}/${path.basename(
 				__filename
