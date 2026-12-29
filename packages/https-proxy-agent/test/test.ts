@@ -400,4 +400,83 @@ describe('HttpsProxyAgent', () => {
 			}
 		});
 	});
+
+	describe('non-200 CONNECT response for an "https" target', () => {
+		const body = 'from proxy';
+		const tail = `Content-Type: text/plain\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+
+		// Sends `reply` as the CONNECT response, and records whether a TLS
+		// ClientHello arrives afterwards.
+		async function requestThroughProxy(reply: string) {
+			let gotClientHello = false;
+			const proxy = net.createServer((socket) => {
+				socket.on('error', () => {});
+				socket.once('data', () => {
+					socket.write(reply);
+					socket.on('data', (d) => {
+						if (d[0] === 0x16) gotClientHello = true;
+					});
+				});
+			});
+			await new Promise<void>((resolve) =>
+				proxy.listen(0, '127.0.0.1', resolve)
+			);
+			const { port } = proxy.address() as net.AddressInfo;
+			const agent = new HttpsProxyAgent(`http://127.0.0.1:${port}`);
+			try {
+				const result = await new Promise<
+					{ res: http.IncomingMessage; body: string } | { err: Error }
+				>((resolve) => {
+					const request = https.get(
+						'https://example.test/',
+						{ agent },
+						(res) => {
+							let b = '';
+							res.setEncoding('utf8');
+							res.on('data', (d) => (b += d));
+							res.on('end', () => resolve({ res, body: b }));
+						}
+					);
+					request.on('error', (err) => resolve({ err }));
+				});
+				return { result, gotClientHello };
+			} finally {
+				agent.destroy();
+				proxy.close();
+			}
+		}
+
+		it.each([
+			['a 2xx response', `HTTP/1.1 201 Created\r\n${tail}`],
+			[
+				'a redirect',
+				'HTTP/1.1 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\n\r\n',
+			],
+			[
+				'a 1xx response followed by a 200 response',
+				`HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n${tail}`,
+			],
+		])(
+			'should emit "error" on request instead of passing on %s',
+			async (_name, reply) => {
+				const { result, gotClientHello } = await requestThroughProxy(
+					reply
+				);
+				assert('err' in result, 'expected an "error" event');
+				expect(result.err.message).toMatch(
+					/Unexpected proxy CONNECT response status/
+				);
+				assert.equal(gotClientHello, false);
+			}
+		);
+
+		it('should still pass on an error response', async () => {
+			const { result } = await requestThroughProxy(
+				`HTTP/1.1 502 Bad Gateway\r\n${tail}`
+			);
+			assert('res' in result, 'expected a response');
+			assert.equal(result.res.statusCode, 502);
+			assert.equal(result.body, body);
+		});
+	});
 });
