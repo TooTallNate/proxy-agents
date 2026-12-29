@@ -1,9 +1,13 @@
 name: Release
 
+# Maintenance branch for the https-proxy-agent 7.x generation of packages
+# (agent-base 7, get-uri 6, proxy-agent 6, ...). Releases from here are
+# published with a `maintenance-<major>` dist-tag, so "latest" keeps pointing
+# at the releases from `main`.
 on:
   push:
     branches:
-      - main
+      - maint/https-proxy-agent-7
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
@@ -11,6 +15,10 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v4
@@ -23,11 +31,15 @@ jobs:
         with:
           version: 7.32.2
 
-      - name: Setup Node.js 20.x
+      - name: Setup Node.js 24.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: 'pnpm'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Update npm to latest
+        run: npm install -g npm@latest
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
@@ -41,6 +53,11 @@ jobs:
         with:
           version: pnpm ci:version
           publish: pnpm ci:publish
+          title: Version Packages (maint/https-proxy-agent-7)
+          commit: Version Packages (maint/https-proxy-agent-7)
+          # `scripts/publish-maintenance.mjs` creates the git tags and GitHub
+          # releases, so they are not marked as the "latest" release
+          createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

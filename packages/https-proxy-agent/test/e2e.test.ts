@@ -13,10 +13,14 @@ interface NordVPNServer {
 	}[];
 	technologies: {
 		identifier: string;
+		metadata: {
+			name: string;
+			value: string;
+		}[];
 	}[];
 }
 
-jest.setTimeout(30000);
+jest.setTimeout(120000);
 
 async function getRealIP(): Promise<string> {
 	const res = await req('https://dump.n8.io');
@@ -25,11 +29,11 @@ async function getRealIP(): Promise<string> {
 }
 
 describe('HttpsProxyAgent', () => {
-	let server: NordVPNServer;
+	let servers: NordVPNServer[];
 
-	it('should find NordVPN "proxy_ssl" server', async () => {
-		server = await retry(
-			async (): Promise<NordVPNServer> => {
+	it('should find NordVPN "proxy_ssl" servers', async () => {
+		servers = await retry(
+			async (): Promise<NordVPNServer[]> => {
 				const res = await req(
 					'https://api.nordvpn.com/v1/servers?limit=0'
 				);
@@ -38,17 +42,17 @@ describe('HttpsProxyAgent', () => {
 					throw new Error(`Status code: ${res.statusCode}`);
 				}
 				const body = await json(res);
-				const servers = (body as NordVPNServer[]).filter(
+				const filtered = (body as NordVPNServer[]).filter(
 					(s) =>
 						s.status === 'online' &&
 						s.technologies.find((t) => t.identifier === 'proxy_ssl')
 				);
-				if (servers.length === 0) {
+				if (filtered.length === 0) {
 					throw new Error(
 						'Could not find `https` proxy server from NordVPN'
 					);
 				}
-				return servers[Math.floor(Math.random() * servers.length)];
+				return filtered;
 			},
 			{
 				retries: 5,
@@ -59,9 +63,7 @@ describe('HttpsProxyAgent', () => {
 				},
 			}
 		);
-		console.log(
-			`Using NordVPN "proxy_ssl" server: ${server.name} (${server.hostname})`
-		);
+		console.log(`Found ${servers.length} NordVPN "proxy_ssl" servers`);
 	});
 
 	it('should work over NordVPN proxy', async () => {
@@ -76,20 +78,55 @@ describe('HttpsProxyAgent', () => {
 		const username = encodeURIComponent(NORDVPN_USERNAME);
 		const password = encodeURIComponent(NORDVPN_PASSWORD);
 
-		// NordVPN runs their HTTPS proxy servers on port 89
-		// https://www.reddit.com/r/nordvpn/comments/hvz48h/nordvpn_https_proxy/
-		const agent = new HttpsProxyAgent(
-			`https://${username}:${password}@${server.hostname}:89`
-		);
+		await retry(
+			async () => {
+				const server =
+					servers[Math.floor(Math.random() * servers.length)];
+				const proxySsl = server.technologies.find(
+					(t) => t.identifier === 'proxy_ssl'
+				);
+				const proxyHostname =
+					proxySsl?.metadata?.find((m) => m.name === 'proxy_hostname')
+						?.value ?? server.hostname;
+				console.log(
+					`Trying NordVPN server: ${server.name} (${proxyHostname})`
+				);
+				try {
+					// NordVPN runs their HTTPS proxy servers on port 89
+					// https://www.reddit.com/r/nordvpn/comments/hvz48h/nordvpn_https_proxy/
+					// Use `proxy_hostname` from metadata for correct TLS cert matching
+					const agent = new HttpsProxyAgent(
+						`https://${username}:${password}@${proxyHostname}:89`
+					);
 
-		const [res, realIp] = await Promise.all([
-			req('https://dump.n8.io', { agent }),
-			getRealIP(),
-		]);
-		const body = await json(res);
-		expect(body.request.headers['x-real-ip']).not.toEqual(realIp);
-		expect(body.request.headers['x-vercel-ip-country']).toEqual(
-			server.locations[0].country.code
+					const [res, realIp] = await Promise.all([
+						req('https://dump.n8.io', { agent }),
+						getRealIP(),
+					]);
+					const body = await json(res);
+					expect(body.request.headers['x-real-ip']).not.toEqual(
+						realIp
+					);
+					expect(body.request.headers['x-vercel-ip-country']).toEqual(
+						server.locations[0].country.code
+					);
+				} catch (err: unknown) {
+					console.log(
+						`Server ${proxyHostname} failed: ${
+							(err as Error).message
+						}`
+					);
+					throw err;
+				}
+			},
+			{
+				retries: 3,
+				onRetry(err, attempt) {
+					console.log(
+						`Proxy test failed, retrying with different server… (attempt #${attempt}, ${err.message})`
+					);
+				},
+			}
 		);
 	});
 });
