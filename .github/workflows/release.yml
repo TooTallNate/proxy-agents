@@ -44,7 +44,8 @@ jobs:
           publish: npm run ci:publish
           title: Version Packages (maint/https-proxy-agent-5)
           commit: Version Packages (maint/https-proxy-agent-5)
-          # `scripts/publish-maintenance.js` creates the GitHub release
+          # `scripts/publish-maintenance.js` creates the git tag and GitHub release,
+          # so it is not marked as the "latest" release
           createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

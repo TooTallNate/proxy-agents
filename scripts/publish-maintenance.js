@@ -5,7 +5,8 @@
 // which belongs to the releases from `main`. So a version that is not on npm
 // yet is published with the `maintenance-<major>` dist-tag instead (e.g.
 // `maintenance-5`). Then the `https-proxy-agent@<version>` git tag and GitHub
-// release are created, in the same format as the releases from `main`.
+// release are created, in the same format as the releases from `main`, but
+// without marking the release as the repository's "latest" release.
 'use strict';
 
 const { execFileSync } = require('child_process');
@@ -17,36 +18,62 @@ const run = (cmd, args, opts) =>
 const id = `${pkg.name}@${pkg.version}`;
 const tag = `maintenance-${pkg.version.split('.')[0]}`;
 
-if (isPublished(id)) {
+if (!isPublished(id)) {
+	run(
+		'npm',
+		['publish', '--provenance', '--access', 'public', '--tag', tag],
+		{
+			stdio: 'inherit',
+		}
+	);
+	createRelease();
+} else if (releaseNotes(pkg.version)) {
+	// In case an earlier run failed after publishing. (Versions from before
+	// this branch had changesets, like 5.0.1, have no CHANGELOG.md entry.)
 	console.log(`${id} is already published`);
-	process.exit(0);
+	createRelease();
+} else {
+	console.log(`${id} is already published`);
 }
 
-run('npm', ['publish', '--provenance', '--access', 'public', '--tag', tag], {
-	stdio: 'inherit'
-});
-
-run('git', ['tag', id], { stdio: 'inherit' });
-run('git', ['push', 'origin', id], { stdio: 'inherit' });
-run(
-	'gh',
-	[
-		'release',
-		'create',
-		id,
-		'--title',
-		id,
-		'--notes',
-		releaseNotes(pkg.version)
-	],
-	{ stdio: 'inherit' }
-);
+// Creates the git tag and the GitHub release, unless they exist. The release
+// is not marked as the repository's "latest" release, which belongs to the
+// releases from `main`.
+function createRelease() {
+	if (
+		!run('git', ['ls-remote', '--tags', 'origin', `refs/tags/${id}`]).trim()
+	) {
+		run('git', ['tag', '-a', id, '-m', id], { stdio: 'inherit' });
+		run('git', ['push', 'origin', `refs/tags/${id}`], { stdio: 'inherit' });
+	}
+	try {
+		run('gh', ['release', 'view', id], { stdio: 'ignore' });
+		return;
+	} catch (err) {
+		// No release yet
+	}
+	run(
+		'gh',
+		[
+			'release',
+			'create',
+			id,
+			'--verify-tag',
+			'--latest=false',
+			'--title',
+			id,
+			'--notes',
+			releaseNotes(pkg.version),
+		],
+		{ stdio: 'inherit' }
+	);
+}
 
 function isPublished(id) {
 	try {
 		return Boolean(
 			run('npm', ['view', id, 'version', '--json'], {
-				stdio: ['ignore', 'pipe', 'pipe']
+				stdio: ['ignore', 'pipe', 'pipe'],
 			}).trim()
 		);
 	} catch (err) {
@@ -57,10 +84,15 @@ function isPublished(id) {
 
 // The CHANGELOG.md section for `version`, as written by `changeset version`
 function releaseNotes(version) {
-	const changelog = require('fs').readFileSync(
-		require('path').join(__dirname, '../CHANGELOG.md'),
-		'utf8'
-	);
+	let changelog;
+	try {
+		changelog = require('fs').readFileSync(
+			require('path').join(__dirname, '../CHANGELOG.md'),
+			'utf8'
+		);
+	} catch (err) {
+		return '';
+	}
 	const start = changelog.indexOf(`\n## ${version}\n`);
 	if (start === -1) return '';
 	const body = changelog.slice(start + `\n## ${version}\n`.length);
