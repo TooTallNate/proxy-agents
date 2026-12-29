@@ -157,8 +157,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0
       ftpd:
-        specifier: https://files-jg1s1zt9l.n8.io/ftpd-v0.2.14.tgz
-        version: '@files-jg1s1zt9l.n8.io/ftpd-v0.2.14.tgz'
+        specifier: ^0.2.14
+        version: 0.2.14
       jest:
         specifier: ^29.5.0
         version: 29.5.0(@types/node@14.18.45)
@@ -3237,6 +3237,14 @@ packages:
     dev: true
     optional: true
 
+  /ftpd@0.2.14:
+    resolution: {integrity: sha512-Cc1caIwlTY+P4OUGdLT9pkhOsosQoUqltu/enqu7VIw1zTCc7K6eC6/lor58YzDpdGolBpLce0s/hvj+s9GCXQ==}
+    engines: {node: '>=0.10.0'}
+    dependencies:
+      dateformat: 1.0.7-1.2.3
+      stat-mode: 0.2.2
+    dev: true
+
   /function-bind@1.1.1:
     resolution: {integrity: sha512-yIovAzMX49sF8Yl58fSCWJ5svSLuaibPxXQJFLmBObTuCr0Mf1KiPopGM9NiFjiYBCbfaa2Fh6breQ6ANVTI0A==}
     dev: true
@@ -5863,16 +5871,6 @@ packages:
   /yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
-    dev: true
-
-  '@files-jg1s1zt9l.n8.io/ftpd-v0.2.14.tgz':
-    resolution: {tarball: https://files-jg1s1zt9l.n8.io/ftpd-v0.2.14.tgz}
-    name: ftpd
-    version: 0.2.14
-    engines: {node: '>=0.10.0'}
-    dependencies:
-      dateformat: 1.0.7-1.2.3
-      stat-mode: 0.2.2
     dev: true
 
   github.com/TooTallNate/socksv5/d937368b28e929396166d77a06d387a4a902bd51:
