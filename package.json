@@ -12,11 +12,13 @@
     "build": "tsc",
     "test": "mocha --reporter spec",
     "test-lint": "eslint src --ext .js,.ts",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "ci:version": "changeset version",
+    "ci:publish": "node scripts/publish-maintenance.js"
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/TooTallNate/node-https-proxy-agent.git"
+    "url": "git+https://github.com/TooTallNate/proxy-agents.git"
   },
   "keywords": [
     "https",
@@ -27,13 +29,14 @@
   "author": "Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/TooTallNate/node-https-proxy-agent/issues"
+    "url": "https://github.com/TooTallNate/proxy-agents/issues"
   },
   "dependencies": {
     "agent-base": "6",
     "debug": "4"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.29.5",
     "@types/debug": "4",
     "@types/ms": "0.7.34",
     "@types/node": "^12.12.11",

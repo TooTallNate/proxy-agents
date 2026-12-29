@@ -1,0 +1,51 @@
+name: Release
+
+# Maintenance branch for https-proxy-agent 5.x. Releases from here are
+# published with the `maintenance-5` dist-tag, so "latest" keeps pointing at
+# the releases from `main`.
+on:
+  push:
+    branches:
+      - maint/https-proxy-agent-5
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Update npm to latest
+        run: npm install -g npm@latest
+
+      - name: Install Dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Create Release Pull Request or Publish to npm
+        uses: changesets/action@v1
+        with:
+          version: npm run ci:version
+          publish: npm run ci:publish
+          title: Version Packages (maint/https-proxy-agent-5)
+          commit: Version Packages (maint/https-proxy-agent-5)
+          # `scripts/publish-maintenance.js` creates the GitHub release
+          createGithubReleases: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
