@@ -225,15 +225,24 @@ export class PacProxyAgent<Uri extends string> extends Agent {
 				return this.resolver;
 			}
 
-			// Dispose the previous VM before creating a new resolver
+			debug('Creating new proxy resolver instance');
+			let resolver: FindProxyForURL;
+			try {
+				resolver = createPacResolver(qjs, code, this.opts);
+			} catch (err: unknown) {
+				// Keep the previous VM: its resolver is still cached
+				qjs.dispose();
+				throw err;
+			}
+
+			// Dispose the previous VM, now that it has a replacement
 			if (this.qjs) {
 				this.qjs.dispose();
 			}
 			this.qjs = qjs;
 
 			// Cache the resolver
-			debug('Creating new proxy resolver instance');
-			this.resolver = createPacResolver(qjs, code, this.opts);
+			this.resolver = resolver;
 
 			// Store that sha1 hash for future comparison purposes
 			this.resolverHash = hash;
