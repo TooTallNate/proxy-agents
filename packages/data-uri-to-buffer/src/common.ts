@@ -54,8 +54,13 @@ export const makeDataUriToBuffer =
 				base64 = true;
 			} else if (meta[i]) {
 				typeFull += `;${meta[i]}`;
-				if (meta[i].indexOf('charset=') === 0) {
-					charset = meta[i].substring(8);
+				// Parameter names are case-insensitive, and the value may be
+				// quoted, as in `CHARSET="utf-8"` (matching `fetch()`).
+				const charsetMatch = /^ *charset=("[^"]*"|[^ ]*) *$/i.exec(
+					meta[i]
+				);
+				if (charsetMatch) {
+					charset = charsetMatch[1].replace(/^"|"$/g, '');
 				}
 			}
 		}
