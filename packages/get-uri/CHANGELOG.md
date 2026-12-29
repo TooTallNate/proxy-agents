@@ -1,5 +1,11 @@
 # get-uri
 
+## 8.0.4
+
+### Patch Changes
+
+- df6f925: Don't modify the options object passed to `getUri()` when following a redirect, which made a later request with the same object fail after an `http:` to `https:` redirect
+
 ## 8.0.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "pac-resolver",
-  "version": "9.0.3",
+  "version": "9.0.4",
   "type": "module",
   "description": "Generates an asynchronous resolver function from a PAC file",
   "exports": {

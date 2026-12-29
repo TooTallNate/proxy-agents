@@ -1,5 +1,20 @@
 # pac-proxy-agent
 
+## 9.1.3
+
+### Patch Changes
+
+- dc904b3: Keep the previous PAC resolver usable when a reloaded PAC file fails to compile
+- Updated dependencies [1652e8c]
+- Updated dependencies [4c1e829]
+- Updated dependencies [9b41f02]
+- Updated dependencies [df6f925]
+  - pac-resolver@9.0.4
+  - get-uri@8.0.4
+  - http-proxy-agent@9.1.1
+  - https-proxy-agent@9.1.1
+  - socks-proxy-agent@10.1.1
+
 ## 9.1.2
 
 ### Patch Changes
