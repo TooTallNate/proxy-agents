@@ -79,6 +79,34 @@ function doTest(dataUriToBuffer: typeof baseline) {
 		}
 	});
 
+	it('should recognize the charset parameter name case-insensitively', function () {
+		for (const parameter of [
+			'CHARSET=utf-8',
+			'Charset=UTF-8',
+			' charset=utf-8',
+			'charset="utf-8"',
+		]) {
+			const parsed = dataUriToBuffer(`data:text/plain;${parameter},hi`);
+			assert.equal(parsed.charset.toLowerCase(), 'utf-8', parameter);
+		}
+		// The same results as the MIME type parser used by `fetch()`
+		for (const [parameter, expected] of [
+			['\tcharset=utf-8', 'utf-8'],
+			['charset=utf-8;charset=latin1', 'utf-8'],
+			['charset=a b', 'a b'],
+			['charset=utf-8 ', 'utf-8'],
+			['charset="utf-8', 'utf-8'],
+			['charset="a\\"b"', 'a"b'],
+		]) {
+			const parsed = dataUriToBuffer(`data:text/plain;${parameter},hi`);
+			assert.equal(parsed.charset, expected, parameter);
+		}
+		// A charset that is present must not gain the US-ASCII default.
+		const parsed = dataUriToBuffer('data:;CHARSET=utf-8,hi');
+		assert.equal(parsed.charset, 'utf-8');
+		assert.equal(parsed.typeFull, 'text/plain;CHARSET=utf-8');
+	});
+
 	it('should keep base64 markers distinct from named parameters', function () {
 		const parsed = dataUriToBuffer(
 			'data:text/plain; BASE64;charset=UTF-8,YQ=='
