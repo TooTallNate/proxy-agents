@@ -86,10 +86,20 @@ function doTest(dataUriToBuffer: typeof baseline) {
 			' charset=utf-8',
 			'charset="utf-8"',
 		]) {
-			const parsed = dataUriToBuffer(
-				`data:text/plain;${parameter},hi`
-			);
+			const parsed = dataUriToBuffer(`data:text/plain;${parameter},hi`);
 			assert.equal(parsed.charset.toLowerCase(), 'utf-8', parameter);
+		}
+		// The same results as the MIME type parser used by `fetch()`
+		for (const [parameter, expected] of [
+			['\tcharset=utf-8', 'utf-8'],
+			['charset=utf-8;charset=latin1', 'utf-8'],
+			['charset=a b', 'a b'],
+			['charset=utf-8 ', 'utf-8'],
+			['charset="utf-8', 'utf-8'],
+			['charset="a\\"b"', 'a"b'],
+		]) {
+			const parsed = dataUriToBuffer(`data:text/plain;${parameter},hi`);
+			assert.equal(parsed.charset, expected, parameter);
 		}
 		// A charset that is present must not gain the US-ASCII default.
 		const parsed = dataUriToBuffer('data:;CHARSET=utf-8,hi');

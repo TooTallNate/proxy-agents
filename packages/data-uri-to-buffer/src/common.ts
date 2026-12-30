@@ -54,13 +54,8 @@ export const makeDataUriToBuffer =
 				base64 = true;
 			} else if (meta[i]) {
 				typeFull += `;${meta[i]}`;
-				// Parameter names are case-insensitive, and the value may be
-				// quoted, as in `CHARSET="utf-8"` (matching `fetch()`).
-				const charsetMatch = /^ *charset=("[^"]*"|[^ ]*) *$/i.exec(
-					meta[i]
-				);
-				if (charsetMatch) {
-					charset = charsetMatch[1].replace(/^"|"$/g, '');
+				if (!charset) {
+					charset = parseCharsetParameter(meta[i]);
 				}
 			}
 		}
@@ -95,3 +90,32 @@ export const makeDataUriToBuffer =
 			buffer,
 		};
 	};
+
+/**
+ * Returns the value of a `charset` parameter (or `''` for any other
+ * parameter), parsed like the MIME type parser used by `fetch()`:
+ * https://mimesniff.spec.whatwg.org/#parse-a-mime-type
+ *
+ * The parameter name is case-insensitive and may follow whitespace, and the
+ * value is either a quoted string (with `\\` escapes) or the rest of the
+ * parameter without trailing whitespace.
+ */
+function parseCharsetParameter(parameter: string): string {
+	const match = /^[\t\n\r ]*charset=/i.exec(parameter);
+	if (!match) return '';
+	const value = parameter.substring(match[0].length);
+	if (value[0] !== '"') {
+		return value.replace(/[\t\n\r ]+$/, '');
+	}
+	let unquoted = '';
+	for (let i = 1; i < value.length; i++) {
+		if (value[i] === '"') break;
+		if (value[i] === '\\') {
+			i++;
+			unquoted += i < value.length ? value[i] : '\\';
+		} else {
+			unquoted += value[i];
+		}
+	}
+	return unquoted;
+}
