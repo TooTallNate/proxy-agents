@@ -115,6 +115,128 @@ describe('proxy', () => {
 		);
 	});
 
+	describe('chunked request bodies', () => {
+		// A body that looks like a second request, if it isn't framed
+		const smuggled = () =>
+			`GET /smuggled HTTP/1.1\r\nHost: ${serverUrl.host}\r\n\r\n`;
+		const chunk = (data: string) =>
+			`${Buffer.byteLength(data).toString(16)}\r\n${data}\r\n0\r\n\r\n`;
+
+		it.each(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'POST'])(
+			'should forward the chunked body of a %s request as one request',
+			async (method) => {
+				const received: string[] = [];
+				server.on('request', (req, res) => {
+					let body = '';
+					req.setEncoding('utf8');
+					req.on('data', (d) => (body += d));
+					req.on('end', () => {
+						received.push(
+							`${req.method} ${req.url} ${
+								req.headers['transfer-encoding']
+							} ${JSON.stringify(body)}`
+						);
+						res.end();
+					});
+				});
+				const status = await rawRequest(
+					`${method} ${serverUrl.href} HTTP/1.1\r\nHost: ${
+						serverUrl.host
+					}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n${chunk(
+						smuggled()
+					)}`
+				);
+				expect(status).toEqual('HTTP/1.1 200 OK');
+				// a smuggled request would arrive right after
+				await new Promise((r) => setTimeout(r, 100));
+				expect(received).toEqual([
+					`${method} / chunked ${JSON.stringify(smuggled())}`,
+				]);
+			}
+		);
+
+		it('should keep the other transfer codings', async () => {
+			let received = '';
+			server.once('request', (req, res) => {
+				let body = '';
+				req.setEncoding('utf8');
+				req.on('data', (d) => (body += d));
+				req.on('end', () => {
+					received = `${req.headers['transfer-encoding']} ${body}`;
+					res.end();
+				});
+			});
+			const status = await rawRequest(
+				`GET ${serverUrl.href} HTTP/1.1\r\nHost: ${
+					serverUrl.host
+				}\r\nTransfer-Encoding: gzip, chunked\r\nConnection: close\r\n\r\n${chunk(
+					'not really gzip'
+				)}`
+			);
+			expect(status).toEqual('HTTP/1.1 200 OK');
+			expect(received).toEqual('gzip, chunked not really gzip');
+		});
+
+		describe('with `insecureHTTPParser`', () => {
+			let insecureProxy: ProxyServer;
+			let insecureProxyUrl: URL;
+
+			beforeAll(async () => {
+				insecureProxy = createProxy(
+					http.createServer({ insecureHTTPParser: true })
+				);
+				insecureProxyUrl = await listen(insecureProxy);
+			});
+
+			afterAll(() => insecureProxy.close());
+
+			async function insecureRequest(data: string): Promise<string> {
+				const socket = net.connect({ port: +insecureProxyUrl.port });
+				await once(socket, 'connect');
+				socket.setEncoding('utf8');
+				socket.write(data);
+				const [answer] = await once(socket, 'data');
+				socket.destroy();
+				return String(answer).split('\r\n')[0];
+			}
+
+			it('should respond 400 when "chunked" is not the last transfer coding', async () => {
+				let called = false;
+				server.once('request', (_req, res) => {
+					called = true;
+					res.end();
+				});
+				const status = await insecureRequest(
+					`GET ${serverUrl.href} HTTP/1.1\r\nHost: ${serverUrl.host}\r\nTransfer-Encoding: chunked, gzip\r\nConnection: close\r\n\r\n`
+				);
+				expect(status).toEqual('HTTP/1.1 400 Bad Request');
+				expect(called).toBe(false);
+			});
+
+			it('should not forward "Content-Length" next to "Transfer-Encoding"', async () => {
+				let received = '';
+				server.once('request', (req, res) => {
+					let body = '';
+					req.setEncoding('utf8');
+					req.on('data', (d) => (body += d));
+					req.on('end', () => {
+						received = `${req.headers['content-length']} ${req.headers['transfer-encoding']} ${body}`;
+						res.end();
+					});
+				});
+				const status = await insecureRequest(
+					`GET ${serverUrl.href} HTTP/1.1\r\nHost: ${
+						serverUrl.host
+					}\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n${chunk(
+						'hello'
+					)}`
+				);
+				expect(status).toEqual('HTTP/1.1 200 OK');
+				expect(received).toEqual('undefined chunked hello');
+			});
+		});
+	});
+
 	it('should proxy HTTP GET requests (keep-alive)', async () => {
 		let requestCount = 0;
 
