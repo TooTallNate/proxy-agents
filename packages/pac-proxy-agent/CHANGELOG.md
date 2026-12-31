@@ -1,5 +1,15 @@
 # pac-proxy-agent
 
+## 9.1.5
+
+### Patch Changes
+
+- Updated dependencies [9767b18]
+  - get-uri@8.0.5
+  - http-proxy-agent@9.1.1
+  - https-proxy-agent@9.1.2
+  - socks-proxy-agent@10.1.1
+
 ## 9.1.4
 
 ### Patch Changes

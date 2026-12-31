@@ -1,5 +1,14 @@
 # proxy-agent
 
+## 8.0.7
+
+### Patch Changes
+
+- http-proxy-agent@9.1.1
+- https-proxy-agent@9.1.2
+- pac-proxy-agent@9.1.5
+- socks-proxy-agent@10.1.1
+
 ## 8.0.6
 
 ### Patch Changes
