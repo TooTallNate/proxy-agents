@@ -228,6 +228,29 @@ async function onrequest(
 		}
 	}
 
+	// The request body is read without the client's chunked framing, and
+	// `Transfer-Encoding` was dropped above as a hop-by-hop header. Forward it
+	// so that the body is chunked again: Node.js only frames a body by itself
+	// for some methods (not GET, HEAD, DELETE, OPTIONS or TRACE). Unframed, the
+	// body would be read as the next request on the upstream connection, which
+	// the proxy reuses for other clients.
+	const transferEncoding = req.headers['transfer-encoding'];
+	if (transferEncoding !== undefined) {
+		// Node.js only accepts this without `insecureHTTPParser`
+		if (!/(?:^|,)[ \t]*chunked[ \t]*$/i.test(transferEncoding)) {
+			debug.response('HTTP/1.1 400 Bad Request (unframed request body)');
+			res.writeHead(400);
+			res.end('"Transfer-Encoding" must end with "chunked"\n');
+			return;
+		}
+		// e.g. "gzip, chunked", where Node.js only removed the chunking
+		headers['Transfer-Encoding'] = transferEncoding;
+		// `Transfer-Encoding` overrides `Content-Length` (RFC 9112, 6.3)
+		for (const key of Object.keys(headers)) {
+			if (key.toLowerCase() === 'content-length') delete headers[key];
+		}
+	}
+
 	// add "X-Forwarded-For" header if it's still not here by now
 	// http://en.wikipedia.org/wiki/X-Forwarded-For
 	if (!hasXForwardedFor && typeof socket.remoteAddress === 'string') {
