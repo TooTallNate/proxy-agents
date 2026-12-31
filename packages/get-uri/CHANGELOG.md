@@ -1,5 +1,13 @@
 # get-uri
 
+## 8.0.5
+
+### Patch Changes
+
+- 9767b18: Request a cached redirect again instead of throwing `TODO: implement cached redirects!` when it is still fresh
+- Updated dependencies [7ac4cb8]
+  - data-uri-to-buffer@8.0.2
+
 ## 8.0.4
 
 ### Patch Changes
