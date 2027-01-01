@@ -228,6 +228,7 @@ function isFresh(cache: HttpIncomingMessage): boolean {
 		// for Cache-Control rules, see: http://www.mnot.net/cache_docs/#CACHE-CONTROL
 		debug('Cache-Control: %o', cacheControl);
 
+		let maxAge: string | undefined;
 		const parts = cacheControl.split(/,\s*?\b/);
 		for (let i = 0; i < parts.length; i++) {
 			const part = parts[i];
@@ -235,16 +236,12 @@ function isFresh(cache: HttpIncomingMessage): boolean {
 			const name = subparts[0];
 			switch (name) {
 				case 'max-age':
+					if (maxAge !== undefined) break;
+					maxAge = part;
 					expires =
 						(cache.date || 0) + parseInt(subparts[1], 10) * 1000;
 					fresh = Date.now() < expires;
-					if (fresh) {
-						debug(
-							'cache is "fresh" due to previous %o Cache-Control param',
-							part
-						);
-					}
-					return fresh;
+					break;
 				case 'must-revalidate':
 					// XXX: what we supposed to do here?
 					break;
@@ -259,6 +256,15 @@ function isFresh(cache: HttpIncomingMessage): boolean {
 					// ignore unknown cache value
 					break;
 			}
+		}
+		if (maxAge !== undefined) {
+			if (fresh) {
+				debug(
+					'cache is "fresh" due to previous %o Cache-Control param',
+					maxAge
+				);
+			}
+			return fresh;
 		}
 	} else if (expires) {
 		// for Expires rules, see: http://www.mnot.net/cache_docs/#EXPIRES
