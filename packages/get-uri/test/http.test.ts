@@ -98,4 +98,50 @@ describe('get-uri', () => {
 			]);
 		});
 	});
+
+	describe('cached responses', () => {
+		let port: number;
+		let server: http.Server;
+		let cacheControl = '';
+		let seen: (string | undefined)[] = [];
+
+		beforeAll(async () => {
+			server = http.createServer((req, res) => {
+				seen.push(req.url);
+				res.writeHead(200, { 'cache-control': cacheControl });
+				res.end();
+			});
+			await listen(server);
+			// @ts-expect-error `port` definitely exists
+			port = server.address().port;
+		});
+
+		afterAll(() => {
+			server.close();
+		});
+
+		const cases: [string, number][] = [
+			['max-age=3600', 0],
+			['no-cache, max-age=3600', 1],
+			['max-age=3600, no-cache', 1],
+			['max-age=3600, no-store', 1],
+		];
+
+		it.each(cases)('Cache-Control: %s', async (header, requests) => {
+			cacheControl = header;
+			const cache = await getUri(`http://127.0.0.1:${port}/`);
+			await toBuffer(cache);
+			seen = [];
+			if (requests === 0) {
+				await expect(
+					getUri(`http://127.0.0.1:${port}/`, { cache })
+				).rejects.toHaveProperty('code', 'ENOTMODIFIED');
+			} else {
+				await toBuffer(
+					await getUri(`http://127.0.0.1:${port}/`, { cache })
+				);
+			}
+			expect(seen).toHaveLength(requests);
+		});
+	});
 });
