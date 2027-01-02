@@ -69,7 +69,15 @@ export const file: GetUriProtocol<FileOptions> = async (
 	}
 };
 
-// returns `true` if the `mtime` of the 2 stat objects are equal
+// A preserved mtime alone is not enough: a deployment can replace or resize
+// the file while keeping its timestamp. Compare the metadata of the opened
+// file, not just its path (which may have been replaced in the meantime).
 function isNotModified(prev: Stats, curr: Stats): boolean {
-	return +prev.mtime === +curr.mtime;
+	return (
+		prev.dev === curr.dev &&
+		prev.ino === curr.ino &&
+		prev.size === curr.size &&
+		prev.mtimeMs === curr.mtimeMs &&
+		prev.ctimeMs === curr.ctimeMs
+	);
 }
