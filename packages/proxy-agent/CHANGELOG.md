@@ -1,5 +1,11 @@
 # proxy-agent
 
+## 8.0.8
+
+### Patch Changes
+
+- pac-proxy-agent@9.1.6
+
 ## 8.0.7
 
 ### Patch Changes

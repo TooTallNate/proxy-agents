@@ -1,5 +1,12 @@
 # get-uri
 
+## 8.0.6
+
+### Patch Changes
+
+- 58fa6aa: Revalidate cached file URIs when a file is replaced or modified while preserving its modification time, instead of incorrectly reporting that the cached content is unchanged.
+- f9a073f: Request a cached `http:` or `https:` response again when `no-cache` or `no-store` comes after `max-age` in its `Cache-Control` header
+
 ## 8.0.5
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # pac-proxy-agent
 
+## 9.1.6
+
+### Patch Changes
+
+- Updated dependencies [58fa6aa]
+- Updated dependencies [f9a073f]
+  - get-uri@8.0.6
+
 ## 9.1.5
 
 ### Patch Changes
