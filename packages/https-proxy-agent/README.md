@@ -67,4 +67,10 @@ some additional properties:
  * `headers` - Object containing additional headers to send to the proxy server
    in the `CONNECT` request.
 
+TLS options like `ca`, `cert`, `key`, `rejectUnauthorized`, `secureOptions` or
+`minVersion` apply to the connection to an `https:` proxy server, and also to
+the TLS connection to an `https:` target server. Options passed to the request
+take precedence for the target server. `servername` only applies to the proxy
+server; the target server's `servername` is its hostname.
+
 [CONNECT]: http://en.wikipedia.org/wiki/HTTP_tunnel#HTTP_CONNECT_Tunneling
